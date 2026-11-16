@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RunAnalyzersDuringBuild>false</RunAnalyzersDuringBuild>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsMatchRecording.cs" Link="MatchRecording.cs" />
+    <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsAiLearningStore.cs" Link="Store.cs" />
+    <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsAiLearningArchive.cs" Link="Archive.cs" />
+    <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsAiLearningCodec.cs" Link="Codec.cs" />
+    <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsAiLearningModel.cs" Link="Model.cs" />
+  </ItemGroup>
+</Project>

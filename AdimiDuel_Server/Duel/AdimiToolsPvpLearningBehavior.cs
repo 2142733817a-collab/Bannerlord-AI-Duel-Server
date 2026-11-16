@@ -39,6 +39,11 @@ internal sealed class AdimiToolsPvpLearningBehavior : MissionLogic
 
     internal void Begin(object key, string matchType, int arenaId, IEnumerable<Member> members)
     {
+        if (!AdimiToolsMatchRecording.Enabled)
+        {
+            return;
+        }
+
         try
         {
             Finish(key, null, interrupted: true);

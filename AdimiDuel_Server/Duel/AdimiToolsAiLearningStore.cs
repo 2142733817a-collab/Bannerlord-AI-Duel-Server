@@ -141,6 +141,13 @@ internal static class AdimiToolsAiLearningStore
 
     public static bool TryEnqueue(AdimiToolsAiLearningEpisode episode)
     {
+        // Keep the shared writer closed to new rounds while capture is paused,
+        // even if another producer is added or called unexpectedly.
+        if (!AdimiToolsMatchRecording.Enabled)
+        {
+            return false;
+        }
+
         try
         {
             return Instance.Value.TryEnqueue(episode);

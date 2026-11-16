@@ -2212,6 +2212,11 @@ internal sealed class AdimiToolsAiArenaBehavior : MissionLogic
 
     private void BeginLearning(Arena arena, MissionPeer owner, Agent ownerAgent)
     {
+        if (!AdimiToolsMatchRecording.Enabled)
+        {
+            return;
+        }
+
         try
         {
             FinishLearning(arena, null, interrupted: true);
