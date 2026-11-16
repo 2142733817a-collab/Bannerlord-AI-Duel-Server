@@ -33,6 +33,11 @@ internal class AdimiToolsDuelGameMode : MissionBasedMultiplayerGameMode
                     new AdimiToolsPvpLearningBehavior(),
                     new AdimiToolsCultureSelectionBehavior(),
                     new AdimiToolsTeamBattleBehavior(),
+                    new AdimiToolsMechanismBehavior(),
+#if ADIMI_ENABLE_ARCHERY
+                    new AdimiToolsArcheryBehavior(),
+                    new AdimiToolsArcheryScoreSync(),
+#endif
                     new AdimiToolsTeamOrbSync(),
                     new AdimiToolsArenaDecalVisibility(),
                     new AdimiToolsDuelGuidanceBehavior(),

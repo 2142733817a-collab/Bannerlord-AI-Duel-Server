@@ -35,7 +35,7 @@ internal class AdimiToolsDuelFt7Anvil : SynchedMissionObject
                 return false;
             }
 
-            if (missionPeer.Team?.IsDefender == true)
+            if (AdimiToolsModeSelectorPolicy.IsPersonalLocked(Mission.Current, missionPeer))
             {
                 AdimiToolsNotifier.ServerSendGuidanceToPlayer(networkPeer,
                     AdimiToolsDuelGuidanceText.GetModeFailure(AdimiToolsMessageLanguage.Select(

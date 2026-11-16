@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RunAnalyzersDuringBuild>false</RunAnalyzersDuringBuild>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsAiArenaKickPunish.cs" Link="AdimiToolsAiArenaKickPunish.cs" />
+    <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsAiArenaParryGuardFilter.cs" Link="AdimiToolsAiArenaParryGuardFilter.cs" />
+    <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsAiArenaReadGuard.cs" Link="AdimiToolsAiArenaReadGuard.cs" />
+  </ItemGroup>
+</Project>

@@ -44,11 +44,9 @@ internal sealed class AdimiToolsSharedArena
         }
 
         AdimiToolsSharedArena? match = null;
-        foreach (var (box, arena) in state.Areas)
+        foreach (AdimiToolsSharedArena arena in state.Areas.Values)
         {
-            if (arena._owner != null || !arena._boundaries.Any(boundary => boundary.Roots.Length != 0)
-                || !box.IsPointIn(first) || !box.IsPointIn(second)
-                || !arena._boundaries.All(boundary => boundary.IsAvailableForDuel?.Invoke() == true))
+            if (!arena.IsAvailableForDuel(first, second))
             {
                 continue;
             }
@@ -79,6 +77,11 @@ internal sealed class AdimiToolsSharedArena
     public bool ContainsPoint(Vec3 point) => _area.IsPointIn(point);
 
     public bool IsForArea(VolumeBox area) => ReferenceEquals(_area, area);
+
+    internal bool IsAvailableForDuel(Vec3 first, Vec3 second)
+        => _owner == null && _boundaries.Any(boundary => boundary.Roots.Length != 0)
+            && _area.IsPointIn(first) && _area.IsPointIn(second)
+            && _boundaries.All(boundary => boundary.IsAvailableForDuel?.Invoke() == true);
 
     public bool TryAcquire(object owner)
     {

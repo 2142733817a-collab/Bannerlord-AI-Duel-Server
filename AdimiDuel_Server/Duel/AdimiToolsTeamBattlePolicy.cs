@@ -9,6 +9,20 @@ internal static class AdimiToolsTeamBattlePolicy
     public const string Barrier = "adimi_team_barrier";
     public const string FriendlyFireToggle = "adimi_team_tk_toggle";
 
+    public static bool IsMultiPlayerMatch(int sideA, int sideB)
+        => sideA >= 1 && sideB >= 1 && (sideA > 1 || sideB > 1);
+
+    public static AdimiToolsTeamRoundAction GetRoundAction(bool isMultiPlayerMatch, bool seriesComplete)
+        => isMultiPlayerMatch
+            ? (seriesComplete ? AdimiToolsTeamRoundAction.ResetAllThenFinish : AdimiToolsTeamRoundAction.ResetAllForNextRound)
+            : (seriesComplete ? AdimiToolsTeamRoundAction.Finish : AdimiToolsTeamRoundAction.ResetEliminatedForNextRound);
+
+    public static bool TryGetOpposingReadySides(bool firstA, bool firstB, bool secondA, bool secondB, out bool firstInSideA)
+    {
+        firstInSideA = firstA && !firstB && secondB && !secondA;
+        return firstInSideA || (firstB && !firstA && secondA && !secondB);
+    }
+
     public static bool TryGetGroupId(IEnumerable<string> tags, out int id)
     {
         id = 0;
@@ -24,6 +38,14 @@ internal static class AdimiToolsTeamBattlePolicy
     }
 }
 
+internal enum AdimiToolsTeamRoundAction
+{
+    Finish,
+    ResetEliminatedForNextRound,
+    ResetAllForNextRound,
+    ResetAllThenFinish,
+}
+
 internal enum AdimiToolsTeamBattlePhase
 {
     Waiting,
@@ -37,7 +59,7 @@ internal enum AdimiToolsTeamBattlePhase
 
 internal sealed class AdimiToolsTeamBattleReadiness<T> where T : notnull
 {
-    public const double CountdownSeconds = 6d;
+    public const double CountdownSeconds = 3d;
     private readonly IEqualityComparer<T> _comparer;
     private HashSet<T> _sideA;
     private HashSet<T> _sideB;

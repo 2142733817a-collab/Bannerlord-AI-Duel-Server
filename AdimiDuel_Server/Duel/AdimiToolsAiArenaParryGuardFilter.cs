@@ -8,6 +8,7 @@ namespace AdimiDuel_Server.Duel;
 internal sealed class AdimiToolsAiArenaParryGuardFilter : AgentComponent
 {
     private volatile AdimiToolsAiArenaParryCounter? _counter;
+    private volatile AdimiToolsAiArenaKickPunish? _kickPunish;
 
     public AdimiToolsAiArenaParryGuardFilter(Agent agent)
         : base(agent)
@@ -16,9 +17,12 @@ internal sealed class AdimiToolsAiArenaParryGuardFilter : AgentComponent
 
     public void Bind(AdimiToolsAiArenaParryCounter? counter) => _counter = counter;
 
+    public void BindKickPunish(AdimiToolsAiArenaKickPunish? kickPunish) => _kickPunish = kickPunish;
+
     public override void OnAIInputSet(ref Agent.EventControlFlag eventFlag,
         ref Agent.MovementControlFlag movementFlag, ref Vec2 inputVector)
     {
         _counter?.FilterPassiveGuard(ref eventFlag, ref movementFlag);
+        _kickPunish?.FilterPassiveGuard(ref eventFlag, ref movementFlag);
     }
 }

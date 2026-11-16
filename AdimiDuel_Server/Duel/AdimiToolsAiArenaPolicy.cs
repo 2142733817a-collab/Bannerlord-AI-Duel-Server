@@ -318,7 +318,7 @@ internal static class AdimiToolsAiArenaDifficulty
 internal static class AdimiToolsDuelInterference
 {
     public const float WarningDistance = 3f;
-    public const float EvictionDistance = 1f;
+    public const float EvictionDistance = 1.5f;
     public const float WarningIntervalSeconds = 5f;
 }
 

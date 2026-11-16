@@ -6,6 +6,7 @@ internal enum AdimiToolsDuelGuidanceKind
     Ranged,
     Cavalry,
     Arena,
+    Archery,
 }
 
 internal static class AdimiToolsDuelGuidanceText
@@ -24,18 +25,18 @@ internal static class AdimiToolsDuelGuidanceText
         string highlightedMode = HighlightNumbers(FormatMode(modeName));
         if (AdimiToolsMessageLanguage.IsEnglish)
         {
-            return $"{Highlight("【Switch Match】")}\nSwitched to {highlightedMode}.\nAll players in 1v1 or team duels must use the same format.";
+            return $"{Highlight("【Switch Match】")}\nPersonal format: {highlightedMode}.\nIn 1v1, differing formats use 1 round.";
         }
 
-        return $"{Highlight("【切换对局】")}\n已切换为 {highlightedMode}。\n1v1 或多 v 多时，参战者的赛制须一致。";
+        return $"{Highlight("【切换对局】")}\n个人赛制已切换为 {highlightedMode}。\n1v1 双方赛制不一致时按 1 局定胜负。";
     }
 
-    // Team arenas own one shared series, so their notice must not imply that
-    // each participant's individual duel selection is consulted.
+    // The arena selection applies to multiplayer team battles. Box 1v1 uses
+    // the two players' individual selections instead.
     public static string GetTeamModeSelection(string modeName)
         => AdimiToolsMessageLanguage.IsEnglish
-            ? $"{Highlight("【Switch Match】")}\nThis match is now {HighlightNumbers(FormatMode(modeName))}."
-            : $"{Highlight("【切换对局】")}\n此对局赛制已切换为 {HighlightNumbers(FormatMode(modeName))}。";
+            ? $"{Highlight("【Switch Match】")}\nTeam format: {HighlightNumbers(FormatMode(modeName))}.\n1v1 uses personal formats."
+            : $"{Highlight("【切换对局】")}\n本场多人赛制已切换为 {HighlightNumbers(FormatMode(modeName))}。\n1v1 使用双方个人赛制。";
 
     public static string GetModeFailure(string message)
         => $"{Highlight(AdimiToolsMessageLanguage.Select("【切换对局】", "【Switch Match】"))}\n{Escape(message)}";
@@ -45,13 +46,6 @@ internal static class AdimiToolsDuelGuidanceText
 
     public static string GetAiSwitchNotice(string message)
         => $"{Highlight(AdimiToolsMessageLanguage.Select("【切换 AI】", "【Switch AI】"))}\n{Escape(message)}";
-
-    public static string GetModeMismatch(string firstName, string firstMode, string secondName, string secondMode)
-        => AdimiToolsMessageLanguage.IsEnglish
-            ? $"{Highlight("【Formats Differ】")}\n{Escape(firstName)}: {HighlightNumbers(FormatMode(firstMode))}.\n"
-                + $"{Escape(secondName)}: {HighlightNumbers(FormatMode(secondMode))}.\n{GetModeSwitchInstruction()}"
-            : $"{Highlight("【赛制不一致】")}\n{Escape(firstName)}，{HighlightNumbers(FormatMode(firstMode))}。\n"
-                + $"{Escape(secondName)}，{HighlightNumbers(FormatMode(secondMode))}。\n{GetModeSwitchInstruction()}";
 
     public static string GetModeUsage()
         => $"{Highlight(AdimiToolsMessageLanguage.Select("【赛制用法】", "【Match Formats】"))}\n{GetModeSwitchInstruction()}";
@@ -114,8 +108,8 @@ internal static class AdimiToolsDuelGuidanceText
             number => $"<span style=\"{HighlightStyle}\">{number.Value}</span>");
 
     private static string GetModeSwitchInstruction()
-        => AdimiToolsMessageLanguage.Select("挥砍木桶，或输入 !1、!3.2、!5.3 切换。",
-            "Hit the barrel or type !1, !3.2 or !5.3.");
+        => AdimiToolsMessageLanguage.Select("输入 !1、!3.2、!5.3 切换个人赛制；多人场地内1至2人时也可挥砍木桶。",
+            "Type !1, !3.2 or !5.3 for your personal format; the arena barrel also works with 1-2 players inside.");
 
     private static string GetEnglishAiSpawn(int count, int difficulty, bool spearInfantry, int kind)
     {
@@ -162,6 +156,7 @@ internal static class AdimiToolsDuelGuidanceText
         ? GetEnglishContent(kind)
         : kind switch
     {
+        AdimiToolsDuelGuidanceKind.Archery => "射手场即将完工，敬请期待！",
         AdimiToolsDuelGuidanceKind.Ranged => "【射手区·北方】\n穿过隧道可选取远程武器。\n"
             + "也可经观众席传送门直达射手场地。\n"
             + "挥砍对应石像召唤 AI，敲击次数决定数量。\n"
@@ -173,13 +168,16 @@ internal static class AdimiToolsDuelGuidanceText
         AdimiToolsDuelGuidanceKind.Arena => "【场地规则】挥砍石像召唤 AI：\n次数决定数量（最多 10），颜色区分难度。\n"
             + "【多人对战】\n双方站入 A/B 发光准备区。\n每队至少 1 人，两队人数可以不同。\n"
             + "【赛制】\n木桶可以切换1局定胜负、3局2胜、5局3胜。\n"
-            + "多人场地默认1局定胜负，砍场内木桶可切换本场赛制。",
+            + "场内1至2人时切个人赛制；3人及以上切本场多人赛制。\n"
+            + "多人对战默认1局定胜负。\n"
+            + "1v1 使用双方个人赛制，不一致按1局定胜负。",
         _ => $"【步兵区·中心】\n挥砍{Highlight("盾牌堆")}可切换阵营。\n"
             + "对局规则可前往任意场地查看。",
     };
 
     private static string GetEnglishContent(AdimiToolsDuelGuidanceKind kind) => kind switch
     {
+        AdimiToolsDuelGuidanceKind.Archery => "The archery range is coming soon. Stay tuned!",
         AdimiToolsDuelGuidanceKind.Ranged => "【Archer Area · North】\nGo through the tunnel for ranged weapons.\n"
             + "Or use the spectator portal to reach the archery range.\n"
             + "Strike the matching statue to summon AI; each hit adds one.\n"
@@ -193,7 +191,9 @@ internal static class AdimiToolsDuelGuidanceText
             + "【Team Battle】\nBoth teams enter their glowing A/B ready areas.\n"
             + "At least 1 player per team; teams may differ in size.\n"
             + "【Match Format】\nStrike the barrel to select 1 round, best of 3 or best of 5.\n"
-            + "Team battles default to 1 round; use the arena barrel to change it.",
+            + "With 1-2 players inside, the barrel changes your personal format.\n"
+            + "With 3 or more, it changes the team format, which defaults to 1 round.\n"
+            + "1v1 uses personal formats; if they differ, it is 1 round.",
         _ => $"【Infantry · Center】\nStrike the {Highlight("shield pile")} to switch factions.\n"
             + "Visit any arena for match rules.",
     };

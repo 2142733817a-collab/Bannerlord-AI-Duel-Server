@@ -41,6 +41,8 @@ internal sealed class AdimiToolsTeamBattleBehavior : MissionLogic
         public bool RespawnHealthRestored { get; set; }
         public bool RespawnEquipmentRestored { get; set; }
         public bool RoundRefilled { get; set; }
+        public int MountRespawnAttempts { get; set; }
+        public double? MountAppearanceDeadline { get; set; }
         public double NextRestoreAt { get; set; }
         public MatrixFrame? RespawnFrame { get; set; }
     }
@@ -61,14 +63,19 @@ internal sealed class AdimiToolsTeamBattleBehavior : MissionLogic
         public Team? TeamB { get; set; }
         public AdimiToolsTeamBattleSeries? Series { get; set; }
         public bool FriendlyFireEnabled { get; set; }
+        public bool ResetAllParticipants { get; set; }
         public int TargetWins { get; set; } = 1;
+        public bool HasPendingSelection { get; set; }
         public double NextModeToggleAt { get; set; }
         public double NextFriendlyFireToggleAt { get; set; }
+        public double NextRelationCheckAt { get; set; }
+        public int FriendlyFireDiagnosticCount { get; set; }
         public bool NormalCompletion { get; set; }
         public double? NextRoundAt { get; set; }
         public double RespawnDeadline { get; set; }
         public double NextRoundCleanupAt { get; set; }
         public bool RoundAreaClean { get; set; }
+        public AdimiToolsTeamBattleRetirement<Agent>? RoundRetirement { get; set; }
         public double? EndedAt { get; set; }
         public HashSet<AdimiToolsTeamBattleBarrier> LoweringStarted { get; } = new();
         public bool SharedLoweringStarted { get; set; }
@@ -81,8 +88,11 @@ internal sealed class AdimiToolsTeamBattleBehavior : MissionLogic
     }
 
     private readonly List<Arena> _arenas = new();
+    private static readonly bool FriendlyFireDiagnostics = string.Equals(
+        Environment.GetEnvironmentVariable("ADIMI_TEAM_TK_DIAGNOSTICS"), "1", StringComparison.Ordinal);
     private AdimiToolsMissionMultiplayerDuel? _duelMode;
     private bool _stopped;
+    private bool _friendlyFireDiagnosticsFailed;
 
     public override void AfterStart()
     {
@@ -98,6 +108,9 @@ internal sealed class AdimiToolsTeamBattleBehavior : MissionLogic
     }
 
     public bool IsPeerReserved(MissionPeer peer) => !_stopped && _arenas.Any(arena => IsReserved(arena, peer));
+
+    internal bool IsPeerInActiveMatch(MissionPeer peer) => !_stopped && _arenas.Any(arena =>
+        arena.Readiness.Phase >= AdimiToolsTeamBattlePhase.Preparing && arena.Members.ContainsKey(peer));
 
     public bool HasPendingRoundRespawn(MissionPeer peer)
     {
@@ -188,6 +201,22 @@ internal sealed class AdimiToolsTeamBattleBehavior : MissionLogic
         => !_stopped && _arenas.Any(arena => ReferenceEquals(arena.Area, area)
             && arena.Readiness.Phase is AdimiToolsTeamBattlePhase.Running or AdimiToolsTeamBattlePhase.RoundWaiting);
 
+    internal bool TryGetDuelReadySides(VolumeBox area, Vec3 first, Vec3 second, out bool firstInSideA)
+    {
+        firstInSideA = false;
+        Arena? arena = _arenas.FirstOrDefault(candidate => ReferenceEquals(candidate.Area, area));
+        if (_stopped || arena == null || arena.Disabled || !first.IsValid || !second.IsValid)
+        {
+            return false;
+        }
+
+        bool firstA = arena.SideA.IsPointIn(first);
+        bool firstB = arena.SideB.IsPointIn(first);
+        bool secondA = arena.SideA.IsPointIn(second);
+        bool secondB = arena.SideB.IsPointIn(second);
+        return AdimiToolsTeamBattlePolicy.TryGetOpposingReadySides(firstA, firstB, secondA, secondB, out firstInSideA);
+    }
+
     public bool ShouldBlockDamage(Agent? attacker, Agent? victim)
     {
         if (_stopped || attacker == null || victim == null || ReferenceEquals(attacker, victim))
@@ -207,6 +236,41 @@ internal sealed class AdimiToolsTeamBattleBehavior : MissionLogic
             || a.member!.Eliminated || b.member!.Eliminated
             || (a.member.SideA == b.member.SideA && !a.arena.FriendlyFireEnabled)
             || !IsLiveMember(a.arena, a.member) || !IsLiveMember(b.arena, b.member);
+    }
+
+    public override void OnMeleeHit(Agent attacker, Agent victim, bool isCanceled, AttackCollisionData collisionData)
+    {
+        if (!FriendlyFireDiagnostics || _friendlyFireDiagnosticsFailed || _stopped
+            || attacker == null || victim == null || ReferenceEquals(attacker, victim))
+        {
+            return;
+        }
+
+        try
+        {
+            var a = FindMember(attacker);
+            var b = FindMember(victim);
+            if (a.arena == null || !ReferenceEquals(a.arena, b.arena) || a.member == null || b.member == null
+                || a.member.SideA != b.member.SideA || a.arena.Readiness.Phase != AdimiToolsTeamBattlePhase.Running
+                || !a.arena.FriendlyFireEnabled || a.arena.FriendlyFireDiagnosticCount >= 24)
+            {
+                return;
+            }
+
+            a.arena.FriendlyFireDiagnosticCount++;
+            AdimiToolsConsoleLog.Log($"Team TK hit: arena={a.arena.Id} attacker={attacker.Index} victim={victim.Index} "
+                + $"canceled={isCanceled} collision={collisionData.CollisionResult} shield={collisionData.AttackBlockedWithShield} "
+                + $"damage={collisionData.InflictedDamage} modelBlock={ShouldBlockDamage(attacker, victim)} "
+                + $"enemy={attacker.IsEnemyOf(victim)}/{victim.IsEnemyOf(attacker)} "
+                + $"friend={attacker.IsFriendOf(victim)}/{victim.IsFriendOf(attacker)} "
+                + $"meleeFriendPercent={MultiplayerOptions.OptionType.FriendlyFireDamageMeleeFriendPercent.GetIntValue()} "
+                + $"meleeSelfPercent={MultiplayerOptions.OptionType.FriendlyFireDamageMeleeSelfPercent.GetIntValue()}.");
+        }
+        catch (Exception exception)
+        {
+            _friendlyFireDiagnosticsFailed = true;
+            AdimiToolsConsoleLog.Log($"Team TK diagnostic failed: {exception.Message}");
+        }
     }
 
     public override void OnMissionTick(float dt)
@@ -387,6 +451,24 @@ internal sealed class AdimiToolsTeamBattleBehavior : MissionLogic
         return member.SideA ? arena.TeamA : arena.TeamB;
     }
 
+    internal Team? GetOrbObserverTeam(MissionPeer peer)
+    {
+        var (arena, member) = FindMember(peer);
+        if (_stopped || arena == null || member == null
+            || arena.Readiness.Phase is not (AdimiToolsTeamBattlePhase.Running or AdimiToolsTeamBattlePhase.RoundWaiting)
+            || !IsConnectedMember(arena, member))
+        {
+            return null;
+        }
+
+        // The locked roster still owns an eliminated spectator until the
+        // series ends. Do not accept a different live agent as that member.
+        bool aliveInMatch = IsLiveMember(arena, member)
+            && (!member.Eliminated || arena.Readiness.Phase == AdimiToolsTeamBattlePhase.RoundWaiting);
+        bool watchingAfterDeath = member.Eliminated && !IsLiving(member.Agent) && !IsLiving(peer.ControlledAgent);
+        return aliveInMatch || watchingAfterDeath ? (member.SideA ? arena.TeamA : arena.TeamB) : null;
+    }
+
     internal IEnumerable<(Agent agent, bool hasBox)> GetOrbOpponents(MissionPeer peer)
     {
         var (arena, member) = FindMember(peer);
@@ -420,46 +502,34 @@ internal sealed class AdimiToolsTeamBattleBehavior : MissionLogic
             return;
         }
 
-        if (arena == null || arena.Disabled || IsBusyElsewhere(peer, arena)
-            || arena.DuelBoundary?.IsOwnedByOther(arena) == true || Mission.CurrentTime < arena.NextFriendlyFireToggleAt)
+        if (arena == null || arena.Disabled || !arena.Area.IsPointIn(Ground(attacker))
+            || Mission.CurrentTime < arena.NextFriendlyFireToggleAt)
         {
             return;
         }
 
-        bool inCombat = arena.Readiness.Phase == AdimiToolsTeamBattlePhase.Running;
-        if (inCombat && !CanUseLiveSelector(arena, peer, attacker))
+        if (arena.Readiness.Phase >= AdimiToolsTeamBattlePhase.Preparing)
+        {
+            arena.NextFriendlyFireToggleAt = Mission.CurrentTime + 0.5d;
+            Notify(peer, AdimiToolsDuelGuidanceText.GetFriendlyFireNotice(AdimiToolsMessageLanguage.Select(
+                "本场对局正在进行中，无法切换队友伤害。", "A match is in progress; friendly fire cannot be changed.")), ordinaryChat: true);
+            return;
+        }
+
+        if (IsBusyElsewhere(peer, arena) || arena.Shared?.IsOwnedByOther(arena) == true
+            || arena.DuelBoundary?.IsOwnedByOther(arena) == true)
         {
             return;
         }
 
         arena.NextFriendlyFireToggleAt = Mission.CurrentTime + 0.5d;
-        if (!inCombat && arena.Readiness.Phase >= AdimiToolsTeamBattlePhase.Preparing)
-        {
-            Notify(peer, AdimiToolsDuelGuidanceText.GetFriendlyFireNotice(AdimiToolsMessageLanguage.Select(
-                "本场名单已锁定，无法切换队友伤害。", "Friendly fire cannot be changed after the roster is locked.")), ordinaryChat: true);
-            return;
-        }
-
         bool enabled = !arena.FriendlyFireEnabled;
-        if (inCombat)
-        {
-            var failures = new List<Exception>();
-            SetTeamSelfHostility(arena.TeamA!, arena.TeamB!, enabled, failures);
-            if (failures.Count != 0)
-            {
-                SetTeamSelfHostility(arena.TeamA!, arena.TeamB!, arena.FriendlyFireEnabled, failures);
-                AdimiToolsConsoleLog.Log($"Team TK switch failed: {new AggregateException(failures).Message}");
-                Notify(peer, AdimiToolsDuelGuidanceText.GetFriendlyFireNotice(AdimiToolsMessageLanguage.Select(
-                    "队友 TK 切换失败。", "Could not change friendly fire.")), ordinaryChat: true);
-                return;
-            }
-        }
-
         arena.FriendlyFireEnabled = enabled;
+        arena.HasPendingSelection = true;
         string notice = AdimiToolsDuelGuidanceText.GetFriendlyFireNotice(enabled
             ? AdimiToolsMessageLanguage.Select("此对局队友 TK 已开启。", "Friendly fire is enabled for this match.")
             : AdimiToolsMessageLanguage.Select("此对局队友 TK 已关闭。", "Friendly fire is disabled for this match."));
-        foreach (MissionPeer recipient in GetSelectorRecipients(arena, peer, inCombat))
+        foreach (MissionPeer recipient in GetSelectorRecipients(arena, peer))
         {
             Notify(recipient, notice, ordinaryChat: true);
         }
@@ -478,30 +548,56 @@ internal sealed class AdimiToolsTeamBattleBehavior : MissionLogic
             || arena.Disabled || !IsLiving(attacker) || !attacker!.IsHuman
             || attacker.MissionPeer is not MissionPeer peer || !ReferenceEquals(peer.ControlledAgent, attacker)
             || peer.GetNetworkPeer() is not { IsConnectionActive: true, IsSynchronized: true }
-            || !arena.Area.IsPointIn(Ground(attacker)) || IsBusyElsewhere(peer, arena)
-            || arena.Shared?.IsOwnedByOther(arena) == true || arena.DuelBoundary?.IsOwnedByOther(arena) == true
-            || Mission.CurrentTime < arena.NextModeToggleAt)
+            || !arena.Area.IsPointIn(Ground(attacker)))
         {
             return true;
         }
 
-        bool inCombat = arena.Readiness.Phase == AdimiToolsTeamBattlePhase.Running;
-        if (inCombat ? !CanUseLiveSelector(arena, peer, attacker) || arena.Series == null
-            : arena.Readiness.Phase >= AdimiToolsTeamBattlePhase.Preparing)
+        if (arena.Readiness.Phase >= AdimiToolsTeamBattlePhase.Preparing)
+        {
+            NotifyModeSelectorLocked(arena, peer);
+            return true;
+        }
+
+        if (IsBusyElsewhere(peer, arena) || arena.Shared?.IsOwnedByOther(arena) == true
+            || arena.DuelBoundary?.IsOwnedByOther(arena) == true)
+        {
+            NotifyModeSelectorLocked(arena, peer);
+            return true;
+        }
+
+        AdimiToolsModeSelectorScope scope = AdimiToolsModeSelectorPolicy.ForArena(Mission, arena.Area);
+        if (scope == AdimiToolsModeSelectorScope.Personal)
+        {
+            // Let the same hit continue to the existing per-player selector.
+            return false;
+        }
+
+        if (scope != AdimiToolsModeSelectorScope.Team || Mission.CurrentTime < arena.NextModeToggleAt)
         {
             return true;
         }
 
         arena.NextModeToggleAt = Mission.CurrentTime + 0.5d;
         arena.TargetWins = AdimiToolsDuelModes.GetNextLimit(arena.TargetWins);
-        arena.Series?.SetTargetWins(arena.TargetWins);
+        arena.HasPendingSelection = true;
         string notice = AdimiToolsDuelGuidanceText.GetTeamModeSelection(AdimiToolsDuelModes.GetModeName(arena.TargetWins));
-        foreach (MissionPeer recipient in GetSelectorRecipients(arena, peer, inCombat))
+        foreach (MissionPeer recipient in GetSelectorRecipients(arena, peer))
         {
             Notify(recipient, notice, ordinaryChat: true);
         }
 
         return true;
+    }
+
+    private void NotifyModeSelectorLocked(Arena arena, MissionPeer peer)
+    {
+        if (Mission.CurrentTime >= arena.NextModeToggleAt)
+        {
+            arena.NextModeToggleAt = Mission.CurrentTime + 0.5d;
+            Notify(peer, AdimiToolsDuelGuidanceText.GetModeFailure(AdimiToolsMessageLanguage.Select(
+                "本场对局正在进行中，无法切换赛制。", "A match is in progress; its format cannot be changed.")), ordinaryChat: true);
+        }
     }
 
     internal bool CanYieldAiReadiness(VolumeBox? area) => !_stopped && _arenas.Any(arena =>
@@ -565,10 +661,7 @@ internal sealed class AdimiToolsTeamBattleBehavior : MissionLogic
             var failures = new List<Exception>();
             Attempt(() => arena.TeamA.SetIsEnemyOf(arena.TeamB, active), failures);
             Attempt(() => arena.TeamB.SetIsEnemyOf(arena.TeamA, active), failures);
-            if (arena.FriendlyFireEnabled)
-            {
-                SetTeamSelfHostility(arena.TeamA, arena.TeamB, active, failures);
-            }
+            SetTeamSelfHostility(arena.TeamA, arena.TeamB, active && arena.FriendlyFireEnabled, failures);
 
             if (failures.Count != 0)
             {
@@ -637,6 +730,7 @@ internal sealed class AdimiToolsTeamBattleBehavior : MissionLogic
         member.RoundRefilled = false;
         member.RespawnFrame = null;
         member.NextRestoreAt = 0d;
+        member.MountAppearanceDeadline = null;
         arena.NextRoundAt = null;
     }
 
@@ -669,6 +763,19 @@ internal sealed class AdimiToolsTeamBattleBehavior : MissionLogic
         => arena.Shared != null ? arena.Shared.IsAtTarget(arena, raised)
             : arena.Barriers.All(barrier => !barrier.IsMoving && barrier.IsRaised == raised);
 
+    private static void ResetMatchSettings(Arena arena)
+    {
+        arena.FriendlyFireEnabled = false;
+        arena.ResetAllParticipants = false;
+        arena.TargetWins = 1;
+        arena.HasPendingSelection = false;
+        arena.NextModeToggleAt = 0d;
+        arena.NextFriendlyFireToggleAt = 0d;
+        arena.NextRelationCheckAt = 0d;
+        arena.FriendlyFireDiagnosticCount = 0;
+        arena.RoundRetirement = null;
+    }
+
     private static void ResetWaiting(Arena arena)
     {
         if (arena.Readiness.Phase >= AdimiToolsTeamBattlePhase.Preparing)
@@ -678,6 +785,7 @@ internal sealed class AdimiToolsTeamBattleBehavior : MissionLogic
 
         arena.Readiness.Reset();
         arena.NormalCompletion = false;
+        ResetMatchSettings(arena);
         arena.Candidates.Clear();
         arena.LastNotice = string.Empty;
     }
@@ -747,17 +855,8 @@ internal sealed class AdimiToolsTeamBattleBehavior : MissionLogic
         return owners.ToArray();
     }
 
-    private bool CanUseLiveSelector(Arena arena, MissionPeer peer, Agent attacker)
-        => arena.Members.TryGetValue(peer, out Member? member) && !member.Withdrawn && !member.Eliminated
-            && IsLiveMember(arena, member) && arena.Area.IsPointIn(Ground(attacker));
-
-    private IEnumerable<MissionPeer> GetSelectorRecipients(Arena arena, MissionPeer peer, bool inCombat)
+    private IEnumerable<MissionPeer> GetSelectorRecipients(Arena arena, MissionPeer peer)
     {
-        if (inCombat)
-        {
-            return arena.Members.Values.Where(participant => !participant.Withdrawn).Select(participant => participant.Peer);
-        }
-
         var (sideA, sideB) = CollectReadyPlayers(arena);
         return sideA.Concat(sideB).Select(agent => agent.MissionPeer!).Append(peer).Distinct();
     }
@@ -792,9 +891,31 @@ internal sealed class AdimiToolsTeamBattleBehavior : MissionLogic
         return (a, b);
     }
 
+    private void ResetAbandonedSelection(Arena arena, IReadOnlyCollection<Agent> sideA, IReadOnlyCollection<Agent> sideB)
+    {
+        if (!arena.HasPendingSelection || sideA.Count != 0 || sideB.Count != 0)
+        {
+            return;
+        }
+
+        // A selection can be made before anyone enters a ready box. Preserve
+        // it while players are still in this arena, but not for a later group.
+        bool hasPlayer = GameNetwork.NetworkPeers.Any(network =>
+            network.IsConnectionActive && network.IsSynchronized
+            && network.GetComponent<MissionPeer>() is MissionPeer peer
+            && peer.ControlledAgent is Agent agent && IsLiving(agent)
+            && ReferenceEquals(agent.MissionPeer, peer) && arena.Area.IsPointIn(Ground(agent)));
+        if (!hasPlayer)
+        {
+            ResetMatchSettings(arena);
+        }
+    }
+
     private void TickWaiting(Arena arena, double now)
     {
         var (a, b) = CollectReadyPlayers(arena);
+        ResetAbandonedSelection(arena, a, b);
+
         if (arena.Shared != null)
         {
             if (a.Count != 0 && b.Count != 0)
@@ -858,6 +979,8 @@ internal sealed class AdimiToolsTeamBattleBehavior : MissionLogic
 
         arena.NormalCompletion = false;
         arena.Readiness.Lock();
+        bool oneOnOne = a.Count == 1 && b.Count == 1;
+        arena.ResetAllParticipants = AdimiToolsTeamBattlePolicy.IsMultiPlayerMatch(a.Count, b.Count);
         foreach (Agent agent in a.Concat(b))
         {
             var peer = agent.MissionPeer!;
@@ -871,7 +994,7 @@ internal sealed class AdimiToolsTeamBattleBehavior : MissionLogic
                 MountTeam = IsLiving(agent.MountAgent) ? agent.MountAgent!.Team : null,
                 Character = new AgentBuildData(agent.Character).BodyProperties(agent.BodyPropertiesValue)
                     .IsFemale(agent.IsFemale).Monster(agent.Monster),
-                Equipment = SnapshotEquipment(agent),
+                Equipment = SnapshotEquipment(agent, restoreDismountedMount: arena.ResetAllParticipants),
                 Banner = AdimiToolsDuelAppearance.CreateBanner(peer.Culture),
                 MountKey = IsLiving(agent.MountAgent) ? agent.MountAgent!.HorseCreationKey : null,
                 IsFemale = agent.IsFemale,
@@ -885,7 +1008,17 @@ internal sealed class AdimiToolsTeamBattleBehavior : MissionLogic
             });
         }
 
-        arena.Series = new AdimiToolsTeamBattleSeries(arena.TargetWins);
+        int firstLimit = oneOnOne ? AdimiToolsMissionMultiplayerDuel.GetPersonalDuelLimit(a[0].MissionPeer!) : 0;
+        int secondLimit = oneOnOne ? AdimiToolsMissionMultiplayerDuel.GetPersonalDuelLimit(b[0].MissionPeer!) : 0;
+        int targetWins = AdimiToolsDuelModes.GetTeamBattleLimit(a.Count, b.Count, arena.TargetWins, firstLimit, secondLimit);
+        arena.Series = new AdimiToolsTeamBattleSeries(targetWins);
+        if (oneOnOne && !AdimiToolsDuelModes.HaveMatchingLimits(firstLimit, secondLimit))
+        {
+            Announce(arena, AdimiToolsMessageLanguage.Select(
+                "双方个人赛制不一致或不可用，本场按 1 局定胜负。",
+                "Personal formats differ or are unavailable; this match is 1 round."));
+        }
+
         string rosterMessage = AdimiToolsMessageLanguage.IsEnglish
             ? $"Roster locked. Match format: {AdimiToolsDuelModes.GetModeName(arena.Series.TargetWins)}."
             : $"名单已锁定，本场赛制为{AdimiToolsDuelModes.GetModeName(arena.Series.TargetWins)}。";
@@ -937,6 +1070,18 @@ internal sealed class AdimiToolsTeamBattleBehavior : MissionLogic
 
     private void TickRunning(Arena arena, double now)
     {
+        if (now >= arena.NextRelationCheckAt && arena.TeamA != null && arena.TeamB != null)
+        {
+            arena.NextRelationCheckAt = now + 0.5d;
+            int repaired = AdimiToolsTeamBattleRelations.Repair(arena.TeamA, arena.TeamB, arena.FriendlyFireEnabled,
+                static (first, second) => first.IsEnemyOf(second),
+                static (first, second, hostile) => first.SetIsEnemyOf(second, hostile));
+            if (repaired != 0)
+            {
+                AdimiToolsConsoleLog.Log($"Team battle group {arena.Id}: repaired {repaired} native team relations; TK={arena.FriendlyFireEnabled}.");
+            }
+        }
+
         foreach (Member member in arena.Members.Values.Where(member => !member.Withdrawn && !member.Eliminated && IsLiving(member.Agent)))
         {
             RegisterMount(member);
@@ -981,36 +1126,75 @@ internal sealed class AdimiToolsTeamBattleBehavior : MissionLogic
         }
 
         bool complete = arena.Series.RecordRound(sideAWon);
+        AdimiToolsTeamRoundAction action = AdimiToolsTeamBattlePolicy.GetRoundAction(arena.ResetAllParticipants, complete);
         if (complete)
         {
             string endMessage = AdimiToolsMessageLanguage.IsEnglish
                 ? $"Team battle ended: Team {(arena.Series.WinnerSideA == true ? "A" : "B")} wins. Score A:B {arena.Series.SideAWins}:{arena.Series.SideBWins} ({AdimiToolsDuelModes.GetModeName(arena.Series.TargetWins)})."
                 : $"组队对战结束：{(arena.Series.WinnerSideA == true ? "A" : "B")} 队获胜，比分 {arena.Series.SideAWins}:{arena.Series.SideBWins}（{AdimiToolsDuelModes.GetModeName(arena.Series.TargetWins)}）。";
-            End(arena, endMessage, now, normalCompletion: true);
-            return;
+            if (action == AdimiToolsTeamRoundAction.Finish)
+            {
+                End(arena, endMessage, now, normalCompletion: true);
+                return;
+            }
+
+            Announce(arena, endMessage + AdimiToolsMessageLanguage.Select("正在复位双方。", " Resetting both teams."));
         }
 
         arena.Readiness.WaitForNextRound();
         SetEnemies(arena, false);
         arena.NextRoundAt = null;
         arena.RespawnDeadline = now + 30d;
-        foreach (Member member in arena.Members.Values.Where(member => !member.Withdrawn))
+        Member[] roundMembers = arena.Members.Values.Where(member => !member.Withdrawn).ToArray();
+        if (arena.ResetAllParticipants)
         {
-            member.RoundRefilled = false;
-            if (!IsLiving(member.Agent))
+            foreach (Member member in roundMembers)
             {
-                ArmRoundRespawn(arena, member);
+                RegisterMount(member);
             }
+
+            arena.RoundRetirement = new AdimiToolsTeamBattleRetirement<Agent>(
+                roundMembers.Select(member => member.Agent),
+                roundMembers.SelectMany(member => member.ManagedMounts));
+            foreach (Member member in roundMembers)
+            {
+                member.MountRespawnAttempts = 0;
+                ArmRoundRespawn(arena, member);
+                member.Peer.SpawnTimer.Reset(Mission.CurrentTime, 0f);
+            }
+
+            arena.RoundAreaClean = false;
+            arena.NextRoundCleanupAt = now;
+        }
+        else
+        {
+            foreach (Member member in roundMembers)
+            {
+                member.RoundRefilled = false;
+                if (!IsLiving(member.Agent))
+                {
+                    ArmRoundRespawn(arena, member);
+                }
+            }
+
+            arena.RoundAreaClean = AdimiToolsAiArenaCleanup.TryClear(Mission, arena.Area);
+            arena.NextRoundCleanupAt = now + 0.25d;
         }
 
-        arena.RoundAreaClean = AdimiToolsAiArenaCleanup.TryClear(Mission, arena.Area);
-        arena.NextRoundCleanupAt = now + 0.25d;
+        if (complete)
+        {
+            TickRoundWaiting(arena, now);
+            return;
+        }
+
         string result = !sideAWon.HasValue
             ? AdimiToolsMessageLanguage.Select("本局双方同时全灭，平局不加分，重新对战。", "Both teams were eliminated. The round is replayed without a point. ")
             : AdimiToolsMessageLanguage.IsEnglish ? $"Team {(sideAWon.Value ? "A" : "B")} wins the round. " : $"本局 {(sideAWon.Value ? "A" : "B")} 队获胜。";
         string scoreMessage = AdimiToolsMessageLanguage.IsEnglish
             ? $"{result}Score: {arena.Series.SideAWins}:{arena.Series.SideBWins} ({AdimiToolsDuelModes.GetModeName(arena.Series.TargetWins)}). The next round starts 3 seconds after respawns are ready."
-            : $"{result}当前比分 {arena.Series.SideAWins}:{arena.Series.SideBWins}（{AdimiToolsDuelModes.GetModeName(arena.Series.TargetWins)}），阵亡者复活后准备 3 秒开始下一局。";
+            : arena.ResetAllParticipants
+                ? $"{result}当前比分 {arena.Series.SideAWins}:{arena.Series.SideBWins}（{AdimiToolsDuelModes.GetModeName(arena.Series.TargetWins)}），双方复位并准备 3 秒后开始下一局。"
+                : $"{result}当前比分 {arena.Series.SideAWins}:{arena.Series.SideBWins}（{AdimiToolsDuelModes.GetModeName(arena.Series.TargetWins)}），阵亡者复活后准备 3 秒开始下一局。";
         Announce(arena, scoreMessage);
         TickRoundWaiting(arena, now);
     }
@@ -1025,9 +1209,33 @@ internal sealed class AdimiToolsTeamBattleBehavior : MissionLogic
 
         if (!ClearBystanders(arena))
         {
-            End(arena, AdimiToolsMessageLanguage.Select("局间场地被其他对局占用或无法清场，本场已取消。",
-                "The match was canceled because the arena became occupied or could not be cleared."), now, immediately: true);
+            bool completed = arena.ResetAllParticipants && arena.Series?.IsComplete == true;
+            string message = completed
+                ? AdimiToolsMessageLanguage.Select("对局已结束，但场地被占用，无法完成复位。",
+                    "The match ended, but the arena was occupied and the reset could not finish.")
+                : AdimiToolsMessageLanguage.Select("局间场地被其他对局占用或无法清场，本场已取消。",
+                    "The match was canceled because the arena became occupied or could not be cleared.");
+            End(arena, message, now, immediately: true, normalCompletion: completed);
             return;
+        }
+
+        if (arena.RoundRetirement is { } retirement)
+        {
+            if (!retirement.Advance(actor => GetRoundActorRetirementState(arena, actor),
+                    actor => actor.FadeOut(hideInstantly: true, hideMount: false),
+                    mount => GetRoundMountRetirementState(retirement, mount),
+                    mount => mount.FadeOut(hideInstantly: true, hideMount: false)))
+            {
+                if (now >= arena.RespawnDeadline)
+                {
+                    EndRoundResetTimeout(arena, now);
+                }
+
+                return;
+            }
+
+            arena.RoundRetirement = null;
+            arena.NextRoundCleanupAt = now;
         }
 
         foreach (Member member in arena.Members.Values.Where(member => !member.Withdrawn))
@@ -1056,10 +1264,15 @@ internal sealed class AdimiToolsTeamBattleBehavior : MissionLogic
             arena.NextRoundAt = null;
             if (now >= arena.RespawnDeadline)
             {
-                End(arena, AdimiToolsMessageLanguage.Select("等待组队队员复活、装备恢复或区域清理超时，本场已取消。",
-                    "The match was canceled: waiting for respawns, equipment, or arena cleanup timed out."), now, immediately: true);
+                EndRoundResetTimeout(arena, now);
             }
 
+            return;
+        }
+
+        if (arena.ResetAllParticipants && arena.Series?.IsComplete == true)
+        {
+            End(arena, AdimiToolsMessageLanguage.Select("双方已完成复位。", "Both teams have been reset."), now, normalCompletion: true);
             return;
         }
 
@@ -1143,6 +1356,12 @@ internal sealed class AdimiToolsTeamBattleBehavior : MissionLogic
             return false;
         }
 
+        if (arena.ResetAllParticipants && arena.Series?.IsComplete == true)
+        {
+            // Preserve the result and finish resetting any players who remain.
+            return false;
+        }
+
         bool? winner = a == 0 && b == 0 ? null : a != 0;
         arena.Series?.Forfeit(winner);
         string result = !winner.HasValue
@@ -1152,6 +1371,16 @@ internal sealed class AdimiToolsTeamBattleBehavior : MissionLogic
                 : $"组队对战结束：{(winner.Value ? "B" : "A")} 队无人可继续，{(winner.Value ? "A" : "B")} 队获胜。";
         End(arena, result, now);
         return true;
+    }
+
+    private void EndRoundResetTimeout(Arena arena, double now)
+    {
+        bool completed = arena.ResetAllParticipants && arena.Series?.IsComplete == true;
+        string message = completed
+            ? AdimiToolsMessageLanguage.Select("对局已结束，但双方复位超时。", "The match ended, but the team reset timed out.")
+            : AdimiToolsMessageLanguage.Select("等待局间复活、装备、坐骑或区域清理超时，本场已取消。",
+                "The match was canceled: waiting for round respawns, equipment, mounts, or cleanup timed out.");
+        End(arena, message, now, immediately: true, normalCompletion: completed);
     }
 
     private (Arena? arena, Member? member) FindMember(MissionPeer peer)
@@ -1185,6 +1414,60 @@ internal sealed class AdimiToolsTeamBattleBehavior : MissionLogic
         }
     }
 
+    private AdimiToolsRetirementState GetRoundActorRetirementState(Arena arena, Agent actor)
+    {
+        Member? member = arena.Members.Values.FirstOrDefault(candidate => ReferenceEquals(candidate.Agent, actor));
+        if (member == null || member.Withdrawn || !Mission.AllAgents.Contains(actor) || actor.State == AgentState.Deleted)
+        {
+            return AdimiToolsRetirementState.Complete;
+        }
+
+        bool controlsActor = ReferenceEquals(member.Peer.ControlledAgent, actor);
+        if (IsLiving(actor))
+        {
+            return controlsActor ? AdimiToolsRetirementState.Ready : AdimiToolsRetirementState.Complete;
+        }
+
+        // A fallen rider may still hold a native horse link after the peer has
+        // detached. Clear that corpse only with the protected lobby; otherwise
+        // wait for the normal corpse lifetime to release the link.
+        if (actor.MountAgent != null)
+        {
+            return !actor.IsFadingOut() && Mission.GetMissionBehavior<MissionLobbyComponent>() is IAdimiToolsSingleRemovalLobby
+                ? AdimiToolsRetirementState.Ready : AdimiToolsRetirementState.Waiting;
+        }
+
+        return controlsActor ? AdimiToolsRetirementState.Waiting : AdimiToolsRetirementState.Complete;
+    }
+
+    private AdimiToolsRetirementState GetRoundMountRetirementState(AdimiToolsTeamBattleRetirement<Agent> retirement, Agent mount)
+    {
+        if (!IsLiving(mount))
+        {
+            return AdimiToolsRetirementState.Complete;
+        }
+
+        if (!AdimiToolsMountSafety.TryGetCurrentRider(Mission, mount, out Agent? rider))
+        {
+            return AdimiToolsRetirementState.Waiting;
+        }
+
+        // A horse taken by another living player belongs to that rider; do not
+        // remove it merely because it was once used by a participant.
+        if (rider != null)
+        {
+            return AdimiToolsRetirementState.Complete;
+        }
+
+        if (mount.RiderAgent != null || retirement.Actors.Any(actor => Mission.AllAgents.Contains(actor)
+                && actor.State != AgentState.Deleted && ReferenceEquals(actor.MountAgent, mount)))
+        {
+            return AdimiToolsRetirementState.Waiting;
+        }
+
+        return AdimiToolsRetirementState.Ready;
+    }
+
     private void TryFinishRoundRespawn(Arena arena, Member member, double now)
     {
         if (!member.SpawnFinished || !member.AwaitingRespawn || member.Withdrawn || now < member.NextRestoreAt || !IsLiveMember(arena, member))
@@ -1194,6 +1477,24 @@ internal sealed class AdimiToolsTeamBattleBehavior : MissionLogic
 
         try
         {
+            if (arena.ResetAllParticipants && !member.Equipment[EquipmentIndex.Horse].IsEmpty && !IsLiving(member.Agent.MountAgent))
+            {
+                member.MountAppearanceDeadline ??= now + 1d;
+                if (now >= member.MountAppearanceDeadline.Value && member.MountRespawnAttempts < 2)
+                {
+                    Agent oldAgent = member.Agent;
+                    member.MountRespawnAttempts++;
+                    ArmRoundRespawn(arena, member);
+                    member.Peer.SpawnTimer.Reset(Mission.CurrentTime, 0f);
+                    member.Eliminated = true;
+                    arena.RoundAreaClean = false;
+                    oldAgent.FadeOut(hideInstantly: true, hideMount: false);
+                    AdimiToolsConsoleLog.Log($"Team battle group {arena.Id}: retrying a round spawn because the expected horse was missing.");
+                }
+
+                return;
+            }
+
             if (!member.RespawnHealthRestored)
             {
                 PrepareMemberState(member);
@@ -1278,7 +1579,7 @@ internal sealed class AdimiToolsTeamBattleBehavior : MissionLogic
         return frame;
     }
 
-    private Equipment SnapshotEquipment(Agent agent)
+    private Equipment SnapshotEquipment(Agent agent, bool restoreDismountedMount)
     {
         Equipment equipment = agent.SpawnEquipment.Clone();
         for (EquipmentIndex slot = EquipmentIndex.WeaponItemBeginSlot; slot < EquipmentIndex.NumAllWeaponSlots; slot++)
@@ -1287,8 +1588,17 @@ internal sealed class AdimiToolsTeamBattleBehavior : MissionLogic
             equipment[slot] = weapon.IsEmpty ? EquipmentElement.Invalid : new EquipmentElement(weapon.Item, weapon.ItemModifier);
         }
 
-        equipment[EquipmentIndex.Horse] = IsLiving(agent.MountAgent) ? agent.MountAgent!.SpawnEquipment[EquipmentIndex.Horse] : EquipmentElement.Invalid;
-        equipment[EquipmentIndex.HorseHarness] = IsLiving(agent.MountAgent) ? agent.MountAgent!.SpawnEquipment[EquipmentIndex.HorseHarness] : EquipmentElement.Invalid;
+        if (IsLiving(agent.MountAgent))
+        {
+            equipment[EquipmentIndex.Horse] = agent.MountAgent!.SpawnEquipment[EquipmentIndex.Horse];
+            equipment[EquipmentIndex.HorseHarness] = agent.MountAgent.SpawnEquipment[EquipmentIndex.HorseHarness];
+        }
+        else if (!restoreDismountedMount)
+        {
+            equipment[EquipmentIndex.Horse] = EquipmentElement.Invalid;
+            equipment[EquipmentIndex.HorseHarness] = EquipmentElement.Invalid;
+        }
+
         return equipment;
     }
 
@@ -1401,10 +1711,7 @@ internal sealed class AdimiToolsTeamBattleBehavior : MissionLogic
         arena.Members.Clear();
         arena.Candidates.Clear();
         arena.Series = null;
-        arena.FriendlyFireEnabled = false;
-        arena.TargetWins = 1;
-        arena.NextModeToggleAt = 0d;
-        arena.NextFriendlyFireToggleAt = 0d;
+        ResetMatchSettings(arena);
         arena.NextRoundAt = null;
         arena.RespawnDeadline = 0d;
         arena.NextRoundCleanupAt = 0d;
@@ -1847,7 +2154,7 @@ internal sealed class AdimiToolsTeamBattleBehavior : MissionLogic
                     isAvailableForDuel: () => !_stopped && !arena.Disabled && arena.Readiness.Phase == AdimiToolsTeamBattlePhase.Waiting
                         && barriers.All(barrier => !barrier.IsMoving && !barrier.IsRaised && barrier.IsSynchronized));
                 _arenas.Add(arena);
-                AdimiToolsConsoleLog.Log($"Team battle area {area.Id} ready by spatial boxes: 3s stable + 3s countdown, unequal rosters allowed, barriers={roots.Length}.");
+                AdimiToolsConsoleLog.Log($"Team battle area {area.Id} ready by spatial boxes: 3s stable countdown, unequal rosters allowed, barriers={roots.Length}.");
             }
             catch (Exception exception)
             {

@@ -9,12 +9,17 @@ internal static class AdimiToolsAiArenaLadderRotation
 {
     public static MatrixFrame CreateActiveFrame(in MatrixFrame idleWorld)
     {
-        NumericQuaternion idleOrientation = GetOrientation(idleWorld);
         const double degreesToRadians = System.Math.PI / 180d;
         Vec3 targetEuler = new(
             (float)(89.43d * degreesToRadians),
             (float)(-7.20d * degreesToRadians),
             (float)(7.08d * degreesToRadians));
+        return CreateTargetFrame(in idleWorld, in targetEuler);
+    }
+
+    public static MatrixFrame CreateTargetFrame(in MatrixFrame idleWorld, in Vec3 targetEuler)
+    {
+        NumericQuaternion idleOrientation = GetOrientation(idleWorld);
         MatrixFrame target = MatrixFrame.Identity;
         target.rotation.ApplyEulerAngles(in targetEuler);
         NumericQuaternion targetOrientation = GetOrientation(target);
@@ -45,6 +50,18 @@ internal static class AdimiToolsAiArenaLadderRotation
         NumericQuaternion delta = NumericQuaternion.Normalize(activeOrientation * NumericQuaternion.Conjugate(idleOrientation));
         NumericQuaternion step = NumericQuaternion.Normalize(NumericQuaternion.Slerp(NumericQuaternion.Identity, delta, progress));
         return RotateBasis(idleWorld, step);
+    }
+
+    // Carry a separately authored object around the same pivot without
+    // inheriting the arm's non-uniform scale.
+    public static MatrixFrame FollowRigid(in MatrixFrame idleWorld, in MatrixFrame currentWorld, in MatrixFrame followerIdle)
+    {
+        NumericQuaternion idleOrientation = GetOrientation(idleWorld);
+        NumericQuaternion currentOrientation = GetOrientation(currentWorld);
+        NumericQuaternion delta = NumericQuaternion.Normalize(currentOrientation * NumericQuaternion.Conjugate(idleOrientation));
+        MatrixFrame follower = RotateBasis(followerIdle, delta);
+        follower.origin = idleWorld.origin + Rotate(followerIdle.origin - idleWorld.origin, delta);
+        return follower;
     }
 
     private static MatrixFrame RotateBasis(in MatrixFrame saved, NumericQuaternion rotation)

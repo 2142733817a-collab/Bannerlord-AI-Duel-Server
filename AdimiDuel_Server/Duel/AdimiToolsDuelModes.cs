@@ -87,24 +87,24 @@ internal static class AdimiToolsDuelModes
         return selectedLimit;
     }
 
-    public static int GetTeamLimit(IEnumerable<int> limits)
+    public static bool HaveMatchingLimits(int firstLimit, int secondLimit)
     {
-        int selectedLimit = 0;
-        foreach (int limit in limits)
-        {
-            if (!IsValidLimit(limit) || (selectedLimit != 0 && selectedLimit != limit))
-            {
-                return 1;
-            }
-
-            selectedLimit = limit;
-        }
-
-        return selectedLimit == 0 ? 1 : selectedLimit;
+        return IsValidLimit(firstLimit) && firstLimit == secondLimit;
     }
 
-    public static bool CanDuel(int requesterLimit, int requesteeLimit)
+    public static int GetOneOnOneLimit(int firstLimit, int secondLimit)
     {
-        return IsValidLimit(requesterLimit) && requesterLimit == requesteeLimit;
+        return HaveMatchingLimits(firstLimit, secondLimit) ? firstLimit : 1;
+    }
+
+    public static int GetTeamBattleLimit(int sideACount, int sideBCount, int selectedLimit,
+        int firstLimit, int secondLimit)
+    {
+        if (sideACount == 1 && sideBCount == 1)
+        {
+            return GetOneOnOneLimit(firstLimit, secondLimit);
+        }
+
+        return IsValidLimit(selectedLimit) ? selectedLimit : 1;
     }
 }

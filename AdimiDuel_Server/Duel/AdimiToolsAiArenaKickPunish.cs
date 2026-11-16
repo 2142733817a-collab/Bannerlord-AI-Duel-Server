@@ -29,12 +29,18 @@ internal sealed class AdimiToolsAiArenaKickPunish : AgentComponent
     // long enough to request the attack once Native can transition out of it.
     internal const double FollowOpportunitySeconds = 1.4d;
     private const long SnapshotMilliseconds = 100;
+    private const long GuardSnapshotMilliseconds = 30;
     internal const long AttackRequestMilliseconds = 80;
     internal const long AttackGapMilliseconds = 30;
     private const int MaximumRecentContacts = 64;
     private const Agent.MovementControlFlag DefenseOrAction = Agent.MovementControlFlag.DefendMask
         | Agent.MovementControlFlag.DefendBlock | Agent.MovementControlFlag.Action;
     private const Agent.EventControlFlag CompatibleEvents = Agent.EventControlFlag.Walk | Agent.EventControlFlag.Run;
+
+    [ThreadStatic]
+    private static AdimiToolsAiArenaKickPunish? _earlyGuardOwner;
+    [ThreadStatic]
+    private static Agent.MovementControlFlag _earlyRemovedGuard;
 
     private enum Phase
     {
@@ -64,6 +70,8 @@ internal sealed class AdimiToolsAiArenaKickPunish : AgentComponent
     private long _snapshotExpiresAt;
     private long _trackingSnapshotExpiresAt;
     private long _attackPulseStartedAt;
+    private long _guardSnapshotExpiresAt;
+    private Agent.MovementControlFlag _sampledGuard;
     private double _ownKickSentAt;
     private double _ownKickExpiresAt;
     private long _ownKickClockExpiresAt;
@@ -73,6 +81,7 @@ internal sealed class AdimiToolsAiArenaKickPunish : AgentComponent
     private int _counterSourceIndex = -1;
     private bool _armed;
     private bool _attackStarted;
+    private bool _readyToRelease;
     private Agent.MovementControlFlag _attack;
 
     public AdimiToolsAiArenaKickPunish(Agent agent)
@@ -93,7 +102,8 @@ internal sealed class AdimiToolsAiArenaKickPunish : AgentComponent
     public void Observe(double now, int targetIndex, bool eligible, bool enemyKicking, bool ownKicking,
         bool ownAttack, bool hardStun, bool otherThreat, int difficulty, double roll,
         Agent.MovementControlFlag allowed, Agent.MovementControlFlag preferred, bool cancelableOwnReady = false,
-        bool confirmedMissRecovery = false)
+        bool confirmedMissRecovery = false, Agent.MovementControlFlag sampledGuard = Agent.MovementControlFlag.None,
+        bool observedReady = false, Agent.UsageDirection observedDirection = Agent.UsageDirection.None)
     {
         lock (_gate)
         {
@@ -203,8 +213,23 @@ internal sealed class AdimiToolsAiArenaKickPunish : AgentComponent
 
                 if (_phase == Phase.FollowAttack && ownAttack)
                 {
-                    // If Native is already attacking there is no need to
-                    // interrupt it with another kick or attack selection.
+                    // An actual matching ready after our request needs an
+                    // input release to become a strike. Never take over a
+                    // different Native attack or an already released swing.
+                    if (_attackStarted && observedReady && Direction(observedDirection) == _attack)
+                    {
+                        _readyToRelease = true;
+                    }
+                    else
+                    {
+                        ClearPhaseLocked();
+                        return;
+                    }
+                }
+                else if (_phase == Phase.FollowAttack && _readyToRelease)
+                {
+                    // The ready ended without a currently observable attack.
+                    // Do not start a second swing from the same kick.
                     ClearPhaseLocked();
                     return;
                 }
@@ -286,6 +311,9 @@ internal sealed class AdimiToolsAiArenaKickPunish : AgentComponent
                 }
 
                 _snapshotExpiresAt = AddMilliseconds(clock, SnapshotMilliseconds);
+                _sampledGuard = sampledGuard & DefenseOrAction & ~Agent.MovementControlFlag.Action;
+                _guardSnapshotExpiresAt = IsUnambiguousGuard(_sampledGuard)
+                    ? AddMilliseconds(clock, GuardSnapshotMilliseconds) : 0;
                 _armed = true;
             }
         }
@@ -546,26 +574,66 @@ internal sealed class AdimiToolsAiArenaKickPunish : AgentComponent
         }
     }
 
+    // Remove only a recently sampled passive guard before the independent
+    // threat readers run. Any guard they add later must keep priority.
+    public void FilterPassiveGuard(ref Agent.EventControlFlag eventFlag, ref Agent.MovementControlFlag movementFlag)
+    {
+        if (ReferenceEquals(_earlyGuardOwner, this))
+        {
+            _earlyGuardOwner = null;
+            _earlyRemovedGuard = Agent.MovementControlFlag.None;
+        }
+
+        lock (_gate)
+        {
+            long clock = _clock();
+            Agent.MovementControlFlag guard = movementFlag & (DefenseOrAction & ~Agent.MovementControlFlag.Action);
+            if (_phase != Phase.FollowAttack || !_armed || _readyToRelease
+                || clock >= _phaseClockExpiresAt || clock >= _snapshotExpiresAt || clock >= _guardSnapshotExpiresAt
+                || !IsRequestPulse(clock) || guard != _sampledGuard || !IsUnambiguousGuard(guard)
+                || (eventFlag & ~CompatibleEvents) != Agent.EventControlFlag.None
+                || (movementFlag & (Agent.MovementControlFlag.Action | Agent.MovementControlFlag.AttackMask)) != 0)
+            {
+                return;
+            }
+
+            _earlyGuardOwner = this;
+            _earlyRemovedGuard = guard;
+            movementFlag &= ~guard;
+        }
+    }
+
     public override void OnAIInputSet(ref Agent.EventControlFlag eventFlag,
         ref Agent.MovementControlFlag movementFlag, ref Vec2 inputVector)
     {
+        Agent.MovementControlFlag removedGuard = Agent.MovementControlFlag.None;
+        if (ReferenceEquals(_earlyGuardOwner, this))
+        {
+            removedGuard = _earlyRemovedGuard;
+            _earlyGuardOwner = null;
+            _earlyRemovedGuard = Agent.MovementControlFlag.None;
+        }
+
         lock (_gate)
         {
             long clock = _clock();
             if (_phase != Phase.FollowAttack)
             {
+                RestoreGuardWhenUnopposed(ref movementFlag, removedGuard);
                 return;
             }
 
             if (clock >= _phaseClockExpiresAt)
             {
                 ClearPhaseLocked();
+                RestoreGuardWhenUnopposed(ref movementFlag, removedGuard);
                 return;
             }
 
             if (!_armed || clock >= _snapshotExpiresAt)
             {
                 _armed = false;
+                RestoreGuardWhenUnopposed(ref movementFlag, removedGuard);
                 return;
             }
 
@@ -574,30 +642,103 @@ internal sealed class AdimiToolsAiArenaKickPunish : AgentComponent
                 // No event or defense is overridden. A fresh safe sample is
                 // required before this brief opportunity can be tried again.
                 _armed = false;
+                RestoreGuardWhenUnopposed(ref movementFlag, removedGuard);
                 return;
             }
 
-            if ((movementFlag & Agent.MovementControlFlag.AttackMask) != 0)
+            Agent.MovementControlFlag existingAttack = movementFlag & Agent.MovementControlFlag.AttackMask;
+            if (_readyToRelease)
             {
-                // Preserve Native's one existing direction. Its input flag is
-                // not proof that Native accepted or began the attack.
+                // Release only the exact ready confirmed by the mission
+                // sample; another attack or a later guard remains untouched.
+                if (existingAttack == _attack)
+                {
+                    movementFlag &= ~Agent.MovementControlFlag.AttackMask;
+                }
+                else if (existingAttack != Agent.MovementControlFlag.None)
+                {
+                    _armed = false;
+                }
+
+                RestoreGuardWhenUnopposed(ref movementFlag, removedGuard);
                 return;
             }
 
-            if (!_attackStarted)
+            if (existingAttack != Agent.MovementControlFlag.None)
             {
-                _attackStarted = true;
-                _attackPulseStartedAt = clock;
+                if (existingAttack == _attack)
+                {
+                    StartAttackRequestLocked(clock);
+                }
+                else
+                {
+                    _armed = false;
+                }
+
+                return;
             }
 
-            long period = AddMilliseconds(0, AttackRequestMilliseconds + AttackGapMilliseconds);
-            long onDuration = AddMilliseconds(0, AttackRequestMilliseconds);
-            if (clock >= _attackPulseStartedAt && (clock - _attackPulseStartedAt) % period < onDuration)
+            StartAttackRequestLocked(clock);
+            if (IsRequestPulse(clock))
             {
                 movementFlag |= _attack;
             }
+            else
+            {
+                RestoreGuardWhenUnopposed(ref movementFlag, removedGuard);
+            }
         }
     }
+
+    private void StartAttackRequestLocked(long clock)
+    {
+        if (!_attackStarted)
+        {
+            _attackStarted = true;
+            _attackPulseStartedAt = clock;
+        }
+    }
+
+    private bool IsRequestPulse(long clock)
+    {
+        if (!_attackStarted)
+        {
+            return true;
+        }
+
+        long period = AddMilliseconds(0, AttackRequestMilliseconds + AttackGapMilliseconds);
+        long onDuration = AddMilliseconds(0, AttackRequestMilliseconds);
+        return clock >= _attackPulseStartedAt && (clock - _attackPulseStartedAt) % period < onDuration;
+    }
+
+    private static void RestoreGuardWhenUnopposed(ref Agent.MovementControlFlag movementFlag,
+        Agent.MovementControlFlag removedGuard)
+    {
+        if ((movementFlag & (DefenseOrAction | Agent.MovementControlFlag.AttackMask)) == 0)
+        {
+            movementFlag |= removedGuard;
+        }
+    }
+
+    private static bool IsUnambiguousGuard(Agent.MovementControlFlag guard)
+    {
+        if (guard == Agent.MovementControlFlag.None || (guard & Agent.MovementControlFlag.DefendAuto) != 0)
+        {
+            return false;
+        }
+
+        uint directions = (uint)(guard & Agent.MovementControlFlag.DefendMask);
+        return directions == 0 || (directions & (directions - 1u)) == 0;
+    }
+
+    private static Agent.MovementControlFlag Direction(Agent.UsageDirection direction) => direction switch
+    {
+        Agent.UsageDirection.AttackLeft => Agent.MovementControlFlag.AttackLeft,
+        Agent.UsageDirection.AttackRight => Agent.MovementControlFlag.AttackRight,
+        Agent.UsageDirection.AttackUp => Agent.MovementControlFlag.AttackUp,
+        Agent.UsageDirection.AttackDown => Agent.MovementControlFlag.AttackDown,
+        _ => Agent.MovementControlFlag.None,
+    };
 
     private OwnKickContactResult NotifyOwnKickCollisionLocked(double now, int victimIndex, bool canFollow, out int originalTargetIndex)
     {
@@ -612,7 +753,9 @@ internal sealed class AdimiToolsAiArenaKickPunish : AgentComponent
         originalTargetIndex = _counterSourceIndex;
         if (!canFollow)
         {
-            ClearPhaseLocked();
+            // Contact with a shield or an ineligible person is not a hit on
+            // the intended opponent. Keep watching this same kick for a valid
+            // later contact; otherwise its end enters the defensive window.
             return OwnKickContactResult.ContactOnly;
         }
 
@@ -622,9 +765,12 @@ internal sealed class AdimiToolsAiArenaKickPunish : AgentComponent
         _phaseExpiresAt = now + FollowOpportunitySeconds;
         _phaseClockExpiresAt = AddMilliseconds(clock, (long)(FollowOpportunitySeconds * 1000d));
         _snapshotExpiresAt = 0;
+        _guardSnapshotExpiresAt = 0;
+        _sampledGuard = Agent.MovementControlFlag.None;
         _attackPulseStartedAt = 0;
         _armed = false;
         _attackStarted = false;
+        _readyToRelease = false;
         _attack = Agent.MovementControlFlag.None;
         return OwnKickContactResult.FollowAttack;
     }
@@ -719,8 +865,11 @@ internal sealed class AdimiToolsAiArenaKickPunish : AgentComponent
         _phaseClockExpiresAt = 0;
         _snapshotExpiresAt = 0;
         _attackPulseStartedAt = 0;
+        _guardSnapshotExpiresAt = 0;
+        _sampledGuard = Agent.MovementControlFlag.None;
         _armed = false;
         _attackStarted = false;
+        _readyToRelease = false;
         _attack = Agent.MovementControlFlag.None;
         _ownKickSentAt = 0d;
         _ownKickExpiresAt = 0d;

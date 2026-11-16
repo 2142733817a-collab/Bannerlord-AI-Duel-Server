@@ -259,6 +259,41 @@ internal sealed class AdimiToolsAiArenaBehavior : MissionLogic
         return null;
     }
 
+    internal Team? GetCoopOrbObserverTeam(MissionPeer peer)
+    {
+        Team? activeTeam = GetCoopMarkerTeam(peer);
+        if (activeTeam != null)
+        {
+            return activeTeam;
+        }
+
+        if (_ending || _sceneClearing || peer.GetNetworkPeer() is not { IsConnectionActive: true, IsSynchronized: true }
+            || IsLivingAgent(peer.ControlledAgent))
+        {
+            return null;
+        }
+
+        foreach (Arena arena in _arenas.Values)
+        {
+            if (!arena.IsCoop || arena.Resetting || arena.Failed || arena.Session.State != AdimiToolsAiArenaState.Running
+                || arena.PlayerTeam == null || !ReferenceEquals(peer.Team, arena.PlayerTeam))
+            {
+                continue;
+            }
+
+            bool deadOwner = arena.OwnerDiedThisRound && !arena.OwnerWithdrew
+                && ReferenceEquals(arena.Session.Owner, peer) && !IsLivingAgent(arena.OwnerAgent);
+            bool deadMember = arena.CoopMembers.Any(member => member.Died && !member.Withdrew
+                && ReferenceEquals(member.Peer, peer) && !IsLivingAgent(member.Agent));
+            if (deadOwner || deadMember)
+            {
+                return arena.PlayerTeam;
+            }
+        }
+
+        return null;
+    }
+
     public bool TryToggleCoopFriendlyFire(VolumeBox area, MissionPeer peer, Agent attacker)
     {
         Arena? arena = _arenas.Values.FirstOrDefault(candidate => ReferenceEquals(candidate.Area, area)
@@ -529,15 +564,18 @@ internal sealed class AdimiToolsAiArenaBehavior : MissionLogic
                 agent.AddComponent(new AdimiToolsAiArenaHitCounter(agent));
             }
 
-            if (agent.GetComponent<AdimiToolsAiArenaKickPunish>() == null)
+            AdimiToolsAiArenaKickPunish? kickPunish = agent.GetComponent<AdimiToolsAiArenaKickPunish>();
+            if (kickPunish == null)
             {
-                agent.AddComponent(new AdimiToolsAiArenaKickPunish(agent));
+                kickPunish = new AdimiToolsAiArenaKickPunish(agent);
+                agent.AddComponent(kickPunish);
             }
+
+            parryFilter.BindKickPunish(kickPunish);
 
             AdimiToolsAiArenaKick? kickController = agent.GetComponent<AdimiToolsAiArenaKick>();
             if (kickController == null)
             {
-                AdimiToolsAiArenaKickPunish? kickPunish = agent.GetComponent<AdimiToolsAiArenaKickPunish>();
                 Action<double, int>? onCounterKick = kickPunish == null ? null : kickPunish.NotifyCounterKickSent;
                 kickController = new AdimiToolsAiArenaKick(agent, onCounterKick);
                 agent.AddComponent(kickController);
@@ -692,7 +730,8 @@ internal sealed class AdimiToolsAiArenaBehavior : MissionLogic
         }
 
         if (_duelMode?.IsPeerBusyForAiChallenge(peer) == true || (!arena.Session.IsReserved && IsPeerReserved(peer))
-            || teamBattle?.IsPeerReservedForAi(peer, arena.Area) == true || teamBattle?.IsPositionInActiveArena(agent.Position) == true)
+            || teamBattle?.IsPeerReservedForAi(peer, arena.Area) == true || teamBattle?.IsPositionInActiveArena(agent.Position) == true
+            || Mission.GetMissionBehavior<AdimiToolsArcheryBehavior>()?.IsPositionInActiveArena(agent.Position) == true)
         {
             Notify(peer, MessageText("请先结束当前决斗或 AI 挑战。", "Finish your current duel or AI challenge first."));
             return;
@@ -1297,9 +1336,16 @@ internal sealed class AdimiToolsAiArenaBehavior : MissionLogic
             && !suppressDuplicateKick;
         bool cancelableOwnReady = !otherThreat && !comboStun && upper == Agent.ActionCodeType.ReadyMelee
             && stage is Agent.ActionStage.AttackReady or Agent.ActionStage.AttackQuickReady;
+        Agent.MovementControlFlag kickSampledGuard = !comboStun && !otherThreat && defending && stage == Agent.ActionStage.Defend
+            ? bot.MovementFlags & (Agent.MovementControlFlag.DefendMask | Agent.MovementControlFlag.DefendBlock)
+            : Agent.MovementControlFlag.None;
+        Agent.UsageDirection ownDirection = bot.GetCurrentActionDirection(1);
         punish?.Observe(Mission.CurrentTime, target.Index, punishEligible, enemyKicking, ownKicking, nativeAttack,
             comboStun, otherThreat, arena.Difficulty, Random.Shared.NextDouble(), allowed, preferred,
-            cancelableOwnReady, confirmedMissRecovery);
+            cancelableOwnReady, confirmedMissRecovery, kickSampledGuard,
+            observedReady: upper == Agent.ActionCodeType.ReadyMelee
+                && stage is Agent.ActionStage.AttackReady or Agent.ActionStage.AttackQuickReady,
+            observedDirection: ownDirection);
 
         if (readGuard != null)
         {
@@ -1351,7 +1397,6 @@ internal sealed class AdimiToolsAiArenaBehavior : MissionLogic
         Agent.MovementControlFlag sampledGuard = !incapacitated && !otherThreat && defending && stage == Agent.ActionStage.Defend
             ? bot.MovementFlags & (Agent.MovementControlFlag.DefendMask | Agent.MovementControlFlag.DefendBlock)
             : Agent.MovementControlFlag.None;
-        Agent.UsageDirection ownDirection = bot.GetCurrentActionDirection(1);
         parry?.Observe(Mission.CurrentTime, target.Index, eligible: true, incapacitated, nativeAttack, otherThreat, allowed, preferred,
             requestedFeintFirst: feintFirst, observedDirection: ownDirection,
             observedReady: upper == Agent.ActionCodeType.ReadyMelee && stage == Agent.ActionStage.AttackReady,
@@ -2806,11 +2851,7 @@ internal sealed class AdimiToolsAiArenaBehavior : MissionLogic
                         continue;
                     }
 
-                    if (arena.Area != null && !EvictOtherPlayers(arena, owner, new[] { ownerAgent }))
-                    {
-                        ResetArena(arena, MessageText("战斗附近存在无法遣返的玩家，本次挑战已取消。", "A nearby player could not be moved away. The challenge was cancelled."));
-                        continue;
-                    }
+                    EvictOtherPlayers(arena, owner, new[] { ownerAgent });
 
                     UpdateBotTargets(arena, ownerAgent);
                 }
@@ -2929,7 +2970,9 @@ internal sealed class AdimiToolsAiArenaBehavior : MissionLogic
             // and its animation could later be misclassified as a missed kick.
             try
             {
-                NotifyKickContact(victim, attacker, isBlocked);
+                bool blockedKick = isBlocked || collisionData.CollisionResult != CombatCollisionResult.StrikeAgent
+                    || collisionData.AttackBlockedWithShield || collisionData.CollidedWithShieldOnBack;
+                NotifyKickContact(victim, attacker, blockedKick);
             }
             catch (Exception)
             { /* Native combat and hit processing remain authoritative. */
@@ -3024,14 +3067,12 @@ internal sealed class AdimiToolsAiArenaBehavior : MissionLogic
         }
     }
 
-    // The ordinary OnScoreHit route can omit a zero-inflicted-damage blow.
-    // Native can dispatch a zero-damage body or blocked melee collision here
-    // even when its ordinary score callback is absent. Kick notifications are
-    // idempotent when both paths report the same contact.
+    // Score callbacks are not a reliable source of every melee collision.
+    // Observe kicks here regardless of damage; the score and melee routes can
+    // report the same contact, so the kick state must handle both idempotently.
     public override void OnMeleeHit(Agent attacker, Agent victim, bool isCanceled, AttackCollisionData collisionData)
     {
         if (_ending || _sceneClearing || attacker == null || victim == null || collisionData.IsMissile
-            || collisionData.InflictedDamage != 0
             || collisionData.CollisionResult is not (CombatCollisionResult.StrikeAgent or CombatCollisionResult.Blocked
                 or CombatCollisionResult.Parried or CombatCollisionResult.ChamberBlocked))
         {
@@ -3043,7 +3084,7 @@ internal sealed class AdimiToolsAiArenaBehavior : MissionLogic
             // A zero-damage body collision can still interrupt an action.
             // Withdraw offensive snapshots before recording this contact,
             // including a counter aimed at a different co-op opponent.
-            if (collisionData.CollisionResult == CombatCollisionResult.StrikeAgent && !isCanceled
+            if (collisionData.InflictedDamage == 0 && collisionData.CollisionResult == CombatCollisionResult.StrikeAgent && !isCanceled
                 && !collisionData.AttackBlockedWithShield && !collisionData.CollidedWithShieldOnBack)
             {
                 victim.GetComponent<AdimiToolsAiArenaParryFeint>()?.Cancel(Mission.CurrentTime, dueToThreat: true);
@@ -3056,7 +3097,7 @@ internal sealed class AdimiToolsAiArenaBehavior : MissionLogic
             // Native's isCanceled is also true for an ordinary weapon block,
             // because that collision cancels damage. Validate the actual
             // collision type and the attacker's recorded weapon slot instead.
-            if (!collisionData.IsAlternativeAttack
+            if (collisionData.InflictedDamage == 0 && !collisionData.IsAlternativeAttack
                 && collisionData.CollisionResult is CombatCollisionResult.Blocked or CombatCollisionResult.Parried)
             {
                 // Native may report a blocked AI swing here without a score
@@ -3238,9 +3279,14 @@ internal sealed class AdimiToolsAiArenaBehavior : MissionLogic
                     canFollow, out originalTarget) ?? AdimiToolsAiArenaKickPunish.OwnKickContactResult.None;
                 if (contact != AdimiToolsAiArenaKickPunish.OwnKickContactResult.None)
                 {
-                    // A confirmed contact invalidates a previously published
-                    // missed-kick guard before the next mission sample.
-                    attacker.GetComponent<AdimiToolsAiArenaReadGuard>()?.Suspend();
+                    // Only an actionable body hit replaces the defensive
+                    // observation. A blocked/ineligible contact can still
+                    // need the guard if no valid hit follows.
+                    if (contact == AdimiToolsAiArenaKickPunish.OwnKickContactResult.FollowAttack)
+                    {
+                        attacker.GetComponent<AdimiToolsAiArenaReadGuard>()?.Suspend();
+                    }
+
                     attacker.GetComponent<AdimiToolsAiArenaKick>()?.NotifyCounterKickContact(now, originalTarget);
                 }
             }
@@ -4453,11 +4499,7 @@ internal sealed class AdimiToolsAiArenaBehavior : MissionLogic
             return;
         }
 
-        if (!EvictOtherPlayers(arena, owner, fighters))
-        {
-            ResetArena(arena, MessageText("战斗附近存在无法遣返的玩家，本次挑战已取消。", "A nearby player could not be moved away. The challenge was cancelled."));
-            return;
-        }
+        EvictOtherPlayers(arena, owner, fighters);
 
         UpdateBotTargets(arena, fighters[0], fighters);
     }
@@ -5067,11 +5109,14 @@ internal sealed class AdimiToolsAiArenaBehavior : MissionLogic
             && Mission.GetMissionBehavior<AdimiToolsTeamBattleBehavior>()?.IsPositionInArena(position) != true;
     }
 
-    private MatrixFrame? GetOutsideSpawnForPlayer(Agent agent, Arena arena)
+    private MatrixFrame? GetOutsideSpawnForPlayer(Agent agent, Arena arena, IReadOnlyList<Agent>? combatants = null)
     {
         bool mounted = IsLivingAgent(agent.MountAgent);
         return Mission.Scene.FindEntitiesWithTag("spawnpoint")
             .Where(entity => IsOutsideAllAreas(entity.GlobalPosition, arena)
+                && (combatants == null || Mission.GetMissionBehavior<AdimiToolsArcheryBehavior>()?.IsPositionInArena(entity.GlobalPosition) != true)
+                && (combatants == null || combatants.All(combatant => combatant.Position.DistanceSquared(entity.GlobalPosition)
+                    > AdimiToolsDuelInterference.WarningDistance * AdimiToolsDuelInterference.WarningDistance))
                 && !(mounted && entity.HasTag("exclude_mounted"))
                 && !(!mounted && entity.HasTag("exclude_footmen")))
             .OrderBy(entity => entity.GlobalPosition.DistanceSquared(agent.Position))
@@ -5102,7 +5147,8 @@ internal sealed class AdimiToolsAiArenaBehavior : MissionLogic
             // A new challenge cannot take over a different active match. A
             // pending invitation alone does not protect a normal bystander.
             if (_duelMode?.IsPeerInRealDuelForAiChallenge(peer) == true || IsPeerReserved(peer)
-                || Mission.GetMissionBehavior<AdimiToolsTeamBattleBehavior>()?.IsPeerReserved(peer) == true)
+                || Mission.GetMissionBehavior<AdimiToolsTeamBattleBehavior>()?.IsPeerReserved(peer) == true
+                || Mission.GetMissionBehavior<AdimiToolsArcheryBehavior>()?.IsPeerReserved(peer) == true)
             {
                 failure = MessageText("训练区域内有正在对战的玩家，本次 AI 挑战已取消，请等区域空闲后重试。", "Players are fighting in this area. The AI challenge was cancelled; try again when it is free.");
                 return false;
@@ -5129,13 +5175,18 @@ internal sealed class AdimiToolsAiArenaBehavior : MissionLogic
         return true;
     }
 
-    private bool EvictOtherPlayers(Arena arena, MissionPeer owner, IReadOnlyList<Agent> fighters)
+    private void EvictOtherPlayers(Arena arena, MissionPeer owner, IReadOnlyList<Agent> fighters)
     {
         Agent[] bots = arena.Bots.Where(IsLivingAgent).ToArray();
-        if (arena.Area == null || arena.Session.State != AdimiToolsAiArenaState.Running
-            || arena.RoundPending || bots.Length == 0)
+        if (arena.Session.State != AdimiToolsAiArenaState.Running || arena.RoundPending || bots.Length == 0)
         {
-            return true;
+            return;
+        }
+
+        Agent[] combatants = bots.Concat(fighters).Where(IsLivingAgent).ToArray();
+        if (!AdimiToolsDuelInterferenceScope.AreCombatantsOutsideBoxes(Mission, combatants))
+        {
+            return;
         }
 
         foreach (NetworkCommunicator networkPeer in GameNetwork.NetworkPeers)
@@ -5145,46 +5196,52 @@ internal sealed class AdimiToolsAiArenaBehavior : MissionLogic
             if (peer == null || (ReferenceEquals(peer, owner) && !arena.OwnerWithdrew)
                 || arena.CoopMembers.Any(member => !member.Withdrew && ReferenceEquals(peer, member.Peer))
                 || !networkPeer.IsSynchronized || !networkPeer.IsConnectionActive
-                || agent == null || !IsLivingAgent(agent) || !agent.IsHuman)
-            {
-                continue;
-            }
-
-            float distanceSquared = bots.Concat(fighters).Min(combatant => combatant.Position.DistanceSquared(agent.Position));
-            if (distanceSquared >= AdimiToolsDuelInterference.WarningDistance * AdimiToolsDuelInterference.WarningDistance)
-            {
-                continue;
-            }
-
-            if (!_nextInterferenceWarningAt.TryGetValue(peer, out double nextWarning) || Mission.CurrentTime >= nextWarning)
-            {
-                _nextInterferenceWarningAt[peer] = Mission.CurrentTime + AdimiToolsDuelInterference.WarningIntervalSeconds;
-                Notify(peer, MessageText("请勿靠近正在交战的玩家或 AI；靠近 1 米内会被移至区域外复活点。", "Keep clear of the fight. Within 1 metre, you will be moved to an outside spawn point."));
-            }
-
-            if (distanceSquared >= AdimiToolsDuelInterference.EvictionDistance * AdimiToolsDuelInterference.EvictionDistance)
+                || agent == null || !IsLivingAgent(agent) || !agent.IsHuman || !agent.Position.IsValid)
             {
                 continue;
             }
 
             if (_duelMode?.IsPeerInRealDuelForAiChallenge(peer) == true || (IsPeerReserved(peer) && !ReferenceEquals(peer, owner) && !arena.HasCoopMember(peer))
-                || Mission.GetMissionBehavior<AdimiToolsTeamBattleBehavior>()?.IsPeerReserved(peer) == true)
+                || Mission.GetMissionBehavior<AdimiToolsTeamBattleBehavior>()?.IsPeerReserved(peer) == true
+                || Mission.GetMissionBehavior<AdimiToolsArcheryBehavior>()?.IsPeerReserved(peer) == true)
             {
-                // Never teleport somebody out of another live PvP/AI match.
-                return false;
+                // Never interrupt somebody participating in another match.
+                continue;
             }
 
-            MatrixFrame? destination = GetOutsideSpawnForPlayer(agent, arena);
+            float distanceSquared = combatants.Min(combatant => combatant.Position.DistanceSquared(agent.Position));
+            if (distanceSquared > AdimiToolsDuelInterference.WarningDistance * AdimiToolsDuelInterference.WarningDistance)
+            {
+                continue;
+            }
+
+            bool shouldWarn = !_nextInterferenceWarningAt.TryGetValue(peer, out double nextWarning) || Mission.CurrentTime >= nextWarning;
+            if (shouldWarn)
+            {
+                _nextInterferenceWarningAt[peer] = Mission.CurrentTime + AdimiToolsDuelInterference.WarningIntervalSeconds;
+                Notify(peer, MessageText("请勿靠近正在交战的玩家或 AI；靠近至 1.5 米及以内会被移至区域外复活点。", "Keep clear of the fight. Within 1.5 metres, you will be moved to an outside spawn point."));
+            }
+
+            if (distanceSquared > AdimiToolsDuelInterference.EvictionDistance * AdimiToolsDuelInterference.EvictionDistance)
+            {
+                continue;
+            }
+
+            MatrixFrame? destination = GetOutsideSpawnForPlayer(agent, arena, combatants);
             if (!destination.HasValue)
             {
-                return false;
+                if (shouldWarn)
+                {
+                    AdimiToolsConsoleLog.Log("AI interference: no safe spawn point is available for the nearby player.");
+                    Notify(peer, MessageText("未找到安全的区域外复活点，请远离战斗。", "No safe spawn point is available; please move away from the fight."));
+                }
+
+                continue;
             }
 
             Teleport(agent, destination.Value);
             Notify(peer, MessageText("你距离交战者过近，已将你移至区域外复活点。", "You were too close to the fight and were moved to an outside spawn point."));
         }
-
-        return true;
     }
 
     private void RecoverCompletedOwner(Arena arena, MissionPeer owner)

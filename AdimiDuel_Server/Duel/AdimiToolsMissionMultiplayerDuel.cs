@@ -153,6 +153,7 @@ internal class AdimiToolsMissionMultiplayerDuel : MissionMultiplayerGameModeBase
         public bool Started { get; private set; }
         public bool ChallengeEnded { get; set; }
         public bool BoundaryAttempted { get; set; }
+        public AdimiToolsDuelBoundaryReadiness<AdimiToolsSharedArena, Agent> BoundaryReadiness { get; } = new();
         public int FirstToLimit { get; private set; } = 1;
 
         private const float DuelStartCountdown = 3f;
@@ -226,8 +227,18 @@ internal class AdimiToolsMissionMultiplayerDuel : MissionMultiplayerGameModeBase
                 _ = new PlayerDuelData(_challengers[0].NetworkPeer!.VirtualPlayer.Id, _challengers[0].MissionPeer, requesterItemList);
                 _ = new PlayerDuelData(_challengers[1].NetworkPeer!.VirtualPlayer.Id, _challengers[1].MissionPeer, requesteeItemList);
 
-                DuelConfig duelConfig1 = PlayersDuelConfig.GetValueOrDefault(_challengers[0].NetworkPeer!.VirtualPlayer.Id)!;
-                FirstToLimit = duelConfig1.FirstToLimit;
+                int requesterLimit = GetPersonalDuelLimit(_challengers[0].MissionPeer);
+                int requesteeLimit = GetPersonalDuelLimit(_challengers[1].MissionPeer);
+                FirstToLimit = AdimiToolsDuelModes.GetOneOnOneLimit(requesterLimit, requesteeLimit);
+
+                if (!AdimiToolsDuelModes.HaveMatchingLimits(requesterLimit, requesteeLimit))
+                {
+                    string fallback = AdimiToolsMessageLanguage.Select(
+                        "双方个人赛制不一致或不可用，本场按 1 局定胜负。",
+                        "Personal formats differ or are unavailable; this match is 1 round.");
+                    AdimiToolsNotifier.ServerSendMessageToPlayer(_challengers[0].NetworkPeer!, fallback);
+                    AdimiToolsNotifier.ServerSendMessageToPlayer(_challengers[1].NetworkPeer!, fallback);
+                }
 
                 string requesterMessage = AdimiToolsMessageLanguage.IsEnglish
                     ? $"Your match with {_challengers[1].NetworkPeer!.UserName} has started: {AdimiToolsDuelModes.GetModeName(FirstToLimit)}."
@@ -703,13 +714,14 @@ internal class AdimiToolsMissionMultiplayerDuel : MissionMultiplayerGameModeBase
             return;
         }
 
-        AdimiToolsAiArenaBehavior? aiArena = Mission.GetMissionBehavior<AdimiToolsAiArenaBehavior>();
-        if (aiArena?.IsPeerReserved(requesterPeer) == true || aiArena?.IsPeerReserved(requesteePeer) == true)
+        var archery = Mission.GetMissionBehavior<AdimiToolsArcheryBehavior>();
+        if (archery?.IsPeerReserved(requesterPeer) == true || archery?.IsPeerReserved(requesteePeer) == true)
         {
             return;
         }
 
-        if (!HaveMatchingDuelLimits(requesterPeer, requesteePeer))
+        AdimiToolsAiArenaBehavior? aiArena = Mission.GetMissionBehavior<AdimiToolsAiArenaBehavior>();
+        if (aiArena?.IsPeerReserved(requesterPeer) == true || aiArena?.IsPeerReserved(requesteePeer) == true)
         {
             return;
         }
@@ -746,6 +758,12 @@ internal class AdimiToolsMissionMultiplayerDuel : MissionMultiplayerGameModeBase
             return;
         }
 
+        var archery = Mission.GetMissionBehavior<AdimiToolsArcheryBehavior>();
+        if (archery?.IsPeerReserved(requester) == true || archery?.IsPeerReserved(requestee) == true)
+        {
+            return;
+        }
+
         AdimiToolsAiArenaBehavior? aiArena = Mission.GetMissionBehavior<AdimiToolsAiArenaBehavior>();
         if (aiArena?.IsPeerReserved(requester) == true || aiArena?.IsPeerReserved(requestee) == true)
         {
@@ -756,13 +774,6 @@ internal class AdimiToolsMissionMultiplayerDuel : MissionMultiplayerGameModeBase
             ReferenceEquals(di.RequesterPeer, requester) && ReferenceEquals(di.RequesteePeer, requestee));
         if (duelInfo != null)
         {
-            // Either player may have changed mode while this request was pending.
-            if (!HaveMatchingDuelLimits(requester, requestee))
-            {
-                _duelRequests.Remove(duelInfo);
-                return;
-            }
-
             PrepareDuel(duelInfo);
         }
     }
@@ -890,13 +901,6 @@ internal class AdimiToolsMissionMultiplayerDuel : MissionMultiplayerGameModeBase
         // Native use validation and StandingPoint.OnUse have already run. Stop
         // before the gate's next tick can treat the user as an opening request.
         userAgent.StopUsingGameObject(isSuccessful: true, StopUsingGameObjectFlags.None);
-        if (Mission.GetMissionBehavior<AdimiToolsTeamBattleBehavior>()?.IsPeerReserved(peer!) == true)
-        {
-            AdimiToolsNotifier.ServerSendMessageToPlayer(networkPeer, AdimiToolsMessageLanguage.Select(
-                "组队对战准备或进行中，暂时不能使用传送门。", "Portals are unavailable while a team battle is preparing or in progress."));
-            return;
-        }
-
         if (target == null)
         {
             AdimiToolsNotifier.ServerSendMessageToPlayer(networkPeer, AdimiToolsMessageLanguage.Select(
@@ -974,6 +978,11 @@ internal class AdimiToolsMissionMultiplayerDuel : MissionMultiplayerGameModeBase
         }
     }
 
+    internal static int GetPersonalDuelLimit(MissionPeer peer)
+    {
+        return PlayersDuelConfig.TryGetValue(peer.Peer.Id, out DuelConfig? config) ? config.FirstToLimit : 0;
+    }
+
     internal static void RestoreAgentForAiChallenge(Agent agent)
     {
         RestoreAgent(agent);
@@ -1020,13 +1029,22 @@ internal class AdimiToolsMissionMultiplayerDuel : MissionMultiplayerGameModeBase
         return false;
     }
 
+    internal bool IsPortalRestrictedIn(VolumeBox area)
+    {
+        // A Box duel retains its boundary lease while players respawn between
+        // rounds. It is still the same match even when no round is active.
+        return IsFightingIn(area) || _duelBoundaries.Any(pair => !pair.Key.ChallengeEnded
+            && !pair.Value.Lowering && !pair.Value.RecoveryPending && pair.Value.Boundary.IsForArea(area));
+    }
+
     internal bool IsPeerBusyForAiChallenge(MissionPeer peer)
     {
         // Deliberately excludes AI reservations: the owner can add hits during
         // their countdown. Receiving an unanswered invitation does not reserve
         // its recipient; only their own outgoing request remains busy.
         return IsPeerInRealDuelForAiChallenge(peer)
-            || _duelRequests.Any(d => ReferenceEquals(d.RequesterPeer, peer));
+            || _duelRequests.Any(d => ReferenceEquals(d.RequesterPeer, peer))
+            || Mission.GetMissionBehavior<AdimiToolsArcheryBehavior>()?.IsPeerReserved(peer) == true;
     }
 
     internal bool IsPeerInRealDuelForAiChallenge(MissionPeer peer)
@@ -1145,9 +1163,12 @@ internal class AdimiToolsMissionMultiplayerDuel : MissionMultiplayerGameModeBase
         {
             _duelMarkerSync?.ResetObserver(synchronizedPeer);
             _aiDuelDisplay?.LateJoin(synchronizedPeer);
+            Mission.GetMissionBehavior<AdimiToolsArcheryScoreSync>()?.ResetObserver(synchronizedPeer);
         }
 
         Mission.GetMissionBehavior<AdimiToolsAiArenaBehavior>()?.SynchronizeLadders(networkPeer);
+        Mission.GetMissionBehavior<AdimiToolsMechanismBehavior>()?.Synchronize(networkPeer);
+        Mission.GetMissionBehavior<AdimiToolsArcheryBehavior>()?.SynchronizeTargets(networkPeer);
     }
 
     protected override void HandleEarlyPlayerDisconnect(NetworkCommunicator networkPeer)
@@ -1286,43 +1307,6 @@ internal class AdimiToolsMissionMultiplayerDuel : MissionMultiplayerGameModeBase
         }
     }
 
-    private bool HaveMatchingDuelLimits(MissionPeer requesterPeer, MissionPeer requesteePeer)
-    {
-        NetworkCommunicator? requesterNetworkPeer = requesterPeer.GetNetworkPeer();
-        NetworkCommunicator? requesteeNetworkPeer = requesteePeer.GetNetworkPeer();
-        if (!PlayersDuelConfig.TryGetValue(requesterPeer.Peer.Id, out DuelConfig? requesterConfig)
-            || !PlayersDuelConfig.TryGetValue(requesteePeer.Peer.Id, out DuelConfig? requesteeConfig))
-        {
-            if (requesterNetworkPeer != null)
-            {
-                AdimiToolsNotifier.ServerSendMessageToPlayer(requesterNetworkPeer, AdimiToolsMessageLanguage.Select(
-                    "对局模式尚未准备好，请稍后重试。", "Duel settings are not ready. Please try again."));
-            }
-
-            return false;
-        }
-
-        if (AdimiToolsDuelModes.CanDuel(requesterConfig.FirstToLimit, requesteeConfig.FirstToLimit))
-        {
-            return true;
-        }
-
-        string mismatch = AdimiToolsDuelGuidanceText.GetModeMismatch(
-            requesterPeer.Name, AdimiToolsDuelModes.GetModeName(requesterConfig.FirstToLimit),
-            requesteePeer.Name, AdimiToolsDuelModes.GetModeName(requesteeConfig.FirstToLimit));
-        if (requesterNetworkPeer != null)
-        {
-            AdimiToolsNotifier.ServerSendGuidanceToPlayer(requesterNetworkPeer, mismatch, playSound: true);
-        }
-
-        if (requesteeNetworkPeer != null)
-        {
-            AdimiToolsNotifier.ServerSendGuidanceToPlayer(requesteeNetworkPeer, mismatch, playSound: true);
-        }
-
-        return false;
-    }
-
     private bool AgentWeaponIsSheatedForTooLong(MissionPeer missionPeer, Agent? agent)
     {
         if (!PlayersDuelConfig.TryGetValue(missionPeer.Peer.Id, out DuelConfig? duelConfig))
@@ -1436,17 +1420,23 @@ internal class AdimiToolsMissionMultiplayerDuel : MissionMultiplayerGameModeBase
             }
         }
 
-        if (_activeDuels.Count == 0 || now < _nextDuelBoundaryCheck)
+        if (_activeDuels.Count == 0)
         {
             return;
         }
 
-        _nextDuelBoundaryCheck = now + .25d;
+        bool discoverBoundary = now >= _nextDuelBoundaryCheck;
+        if (discoverBoundary)
+        {
+            _nextDuelBoundaryCheck = now + .25d;
+        }
+
         foreach (DuelInfo duel in _activeDuels)
         {
             if (!duel.Started || duel.ChallengeEnded || duel.BoundaryAttempted || _endingDuels.Contains(duel)
                 || !duel.IsDuelStillValid(doNotCheckAgent: true))
             {
+                duel.BoundaryReadiness.Reset();
                 continue;
             }
 
@@ -1456,11 +1446,24 @@ internal class AdimiToolsMissionMultiplayerDuel : MissionMultiplayerGameModeBase
                 Agent? second = duel.RequesteePeer.ControlledAgent;
                 if (!AdimiToolsMountSafety.IsLiving(Mission, first) || !AdimiToolsMountSafety.IsLiving(Mission, second))
                 {
+                    duel.BoundaryReadiness.Reset();
                     continue;
                 }
 
-                AdimiToolsSharedArena? boundary = AdimiToolsSharedArena.FindFreeDuelArena(Mission, GetDuelGround(first!), GetDuelGround(second!));
-                if (boundary == null)
+                Vec3 firstGround = GetDuelGround(first!);
+                Vec3 secondGround = GetDuelGround(second!);
+                AdimiToolsSharedArena? boundary = discoverBoundary
+                    ? AdimiToolsSharedArena.FindFreeDuelArena(Mission, firstGround, secondGround)
+                    : duel.BoundaryReadiness.Boundary;
+                if (boundary == null || (!discoverBoundary && !boundary.IsAvailableForDuel(firstGround, secondGround))
+                    || Mission.GetMissionBehavior<AdimiToolsTeamBattleBehavior>()
+                        ?.TryGetDuelReadySides(boundary.Area, firstGround, secondGround, out bool firstInSideA) != true)
+                {
+                    duel.BoundaryReadiness.Reset();
+                    continue;
+                }
+
+                if (!duel.BoundaryReadiness.Observe(boundary, first!, second!, firstInSideA, now))
                 {
                     continue;
                 }
@@ -1468,6 +1471,7 @@ internal class AdimiToolsMissionMultiplayerDuel : MissionMultiplayerGameModeBase
                 MatrixFrame? spawn = boundary.DuelSpawn?.GetGlobalFrame();
                 if (!boundary.TryAcquire(duel))
                 {
+                    duel.BoundaryReadiness.Reset();
                     continue;
                 }
 
@@ -1486,6 +1490,7 @@ internal class AdimiToolsMissionMultiplayerDuel : MissionMultiplayerGameModeBase
             }
             catch (Exception exception)
             {
+                duel.BoundaryReadiness.Reset();
                 duel.BoundaryAttempted = true;
                 AdimiToolsConsoleLog.Log($"1v1 boundary setup failed: {exception.Message}");
             }
@@ -1560,6 +1565,29 @@ internal class AdimiToolsMissionMultiplayerDuel : MissionMultiplayerGameModeBase
 
     private void CheckForTeleport()
     {
+        var unboxedDuels = new List<(Vec3 first, Vec3 second)>();
+        foreach (DuelInfo activeDuel in _activeDuels)
+        {
+            Agent? first = activeDuel.RequesteePeer.ControlledAgent;
+            Agent? second = activeDuel.RequesterPeer.ControlledAgent;
+            if (!activeDuel.IsDuelStillValid() || !activeDuel.Started || first == null || second == null
+                || !first.IsActive() || !second.IsActive() || first.Health <= 0f || second.Health <= 0f
+                || !AdimiToolsDuelInterferenceScope.AreCombatantsOutsideBoxes(Mission, new[] { first, second }))
+            {
+                continue;
+            }
+
+            unboxedDuels.Add((first.Position, second.Position));
+        }
+
+        if (unboxedDuels.Count == 0)
+        {
+            return;
+        }
+
+        var teamBattle = Mission.GetMissionBehavior<AdimiToolsTeamBattleBehavior>();
+        var aiArena = Mission.GetMissionBehavior<AdimiToolsAiArenaBehavior>();
+        var archery = Mission.GetMissionBehavior<AdimiToolsArcheryBehavior>();
         foreach (Agent agent in Mission.AllAgents)
         {
             if (agent.Team != Mission.Teams.Attacker || !agent.IsActive() || !agent.IsHuman || agent.MissionPeer == null)
@@ -1567,24 +1595,26 @@ internal class AdimiToolsMissionMultiplayerDuel : MissionMultiplayerGameModeBase
                 continue;
             }
 
+            if (teamBattle?.IsPeerReserved(agent.MissionPeer) == true || aiArena?.IsPeerReserved(agent.MissionPeer) == true
+                || archery?.IsPeerReserved(agent.MissionPeer) == true)
+            {
+                continue;
+            }
+
             Vec3 agentVec3 = agent.Position;
 
-            foreach (DuelInfo activeDuel in _activeDuels)
+            foreach (var duel in unboxedDuels)
             {
-                if (!activeDuel.IsDuelStillValid() || !activeDuel.Started || activeDuel.RequesteePeer.ControlledAgent == null || activeDuel.RequesterPeer.ControlledAgent == null || !activeDuel.RequesterPeer.ControlledAgent.IsActive() || !activeDuel.RequesterPeer.ControlledAgent.IsActive() || activeDuel.RequesterPeer.ControlledAgent.Health == 0 || activeDuel.RequesteePeer.ControlledAgent.Health == 0)
-                {
-                    continue;
-                }
-
-                float dist1 = activeDuel.RequesteePeer.ControlledAgent.Position.Distance(agentVec3);
-                float dist2 = activeDuel.RequesterPeer.ControlledAgent.Position.Distance(agentVec3);
-                if (dist1 < AdimiToolsDuelInterference.EvictionDistance || dist2 < AdimiToolsDuelInterference.EvictionDistance)
+                float dist1 = duel.first.Distance(agentVec3);
+                float dist2 = duel.second.Distance(agentVec3);
+                if (dist1 <= AdimiToolsDuelInterference.EvictionDistance || dist2 <= AdimiToolsDuelInterference.EvictionDistance)
                 {
                     agent.TeleportToPosition(((AdimiToolsDuelSpawnFrame)_spawnComponent.SpawnFrameBehavior).GetRandomSpawnInCurrentSection(agentVec3).origin);
                     AdimiToolsNotifier.AdminAnnouncement(agent.MissionPeer.GetNetworkPeer(), AdimiToolsMessageLanguage.Select(
-                        "你距离正在决斗的玩家不足 1 米，已被遣返。", "You were moved away for coming within 1 meter of an active duel."), true);
+                        "你距离正在决斗的玩家不超过 1.5 米，已被遣返。", "You were moved away for coming within 1.5 meters of an active duel."), true);
+                    break;
                 }
-                else if (dist1 < AdimiToolsDuelInterference.WarningDistance || dist2 < AdimiToolsDuelInterference.WarningDistance)
+                else if (dist1 <= AdimiToolsDuelInterference.WarningDistance || dist2 <= AdimiToolsDuelInterference.WarningDistance)
                 {
                     MissionPeer? missionPeer = agent.MissionPeer;
                     if (missionPeer != null)
@@ -1594,7 +1624,7 @@ internal class AdimiToolsMissionMultiplayerDuel : MissionMultiplayerGameModeBase
                         {
                             duelConfig.LastTeleportWarningTimer = MissionTime.Now + MissionTime.Seconds(AdimiToolsDuelInterference.WarningIntervalSeconds);
                             AdimiToolsNotifier.AdminAnnouncement(agent.MissionPeer.GetNetworkPeer(), AdimiToolsMessageLanguage.Select(
-                                "请与正在决斗的玩家保持距离，靠近 1 米内将被遣返。", "Keep clear of active duels. You will be moved away if you come within 1 meter."), true);
+                                "请与正在决斗的玩家保持距离，靠近至 1.5 米及以内将被遣返。", "Keep clear of active duels. You will be moved away if you come within 1.5 meters."), true);
                         }
                     }
                 }

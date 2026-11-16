@@ -62,7 +62,7 @@ internal class FirstToDuelCommand : ChatCommand
             return;
         }
 
-        if (missionPeer.Team?.IsDefender == true)
+        if (AdimiDuel_Server.Duel.AdimiToolsModeSelectorPolicy.IsPersonalLocked(Mission.Current, missionPeer))
         {
             AdimiToolsNotifier.ServerSendGuidanceToPlayer(fromPeer,
                 AdimiDuel_Server.Duel.AdimiToolsDuelGuidanceText.GetModeFailure(AdimiDuel_Server.Duel.AdimiToolsMessageLanguage.Select(

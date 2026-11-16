@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RunAnalyzersDuringBuild>false</RunAnalyzersDuringBuild>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsArcheryBehavior.cs" Link="Behavior.cs" />
+    <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsMechanicalArmMotion.cs" Link="Arm.cs" />
+    <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsMechanicalRotor.cs" Link="Rotor.cs" />
+    <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsMechanismBehavior.cs" Link="Mechanism.cs" />
+    <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsMechanismHitObserver.cs" Link="MechanismHitObserver.cs" />
+    <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsAiArenaLadderRotation.cs" Link="LadderRotation.cs" />
+    <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsArcheryContest.cs" Link="Contest.cs" />
+    <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsArcheryControl.cs" Link="Control.cs" />
+    <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsArcheryScoreSync.cs" Link="ScoreSync.cs" />
+    <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsMessageLanguage.cs" Link="Language.cs" />
+  </ItemGroup>
+</Project>

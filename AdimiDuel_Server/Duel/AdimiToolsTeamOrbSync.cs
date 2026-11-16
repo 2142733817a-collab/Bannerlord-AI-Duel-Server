@@ -18,7 +18,7 @@ internal sealed class AdimiToolsTeamOrbSync : MissionLogic
     private const float MountedLeadSeconds = 0.10f;
     private const float MaxMountedLeadDistance = 0.9f;
     private const float HeadOffset = 0.28f;
-    private const float AllyRange = 35f;
+    private const float MarkerScale = 0.15f;
     private const float BoxedEnemyRange = 30f;
     private const float OpenEnemyRange = 50f;
     private const float MinimumMovementSquared = 0.04f * 0.04f;
@@ -84,19 +84,21 @@ internal sealed class AdimiToolsTeamOrbSync : MissionLogic
         var teams = new Dictionary<MissionPeer, Team>();
         foreach (MissionPeer peer in peers)
         {
-            if (_slots.Count != 0 && (_teamBattle?.GetMarkerTeam(peer, combatOnly: true)
-                ?? _aiArena?.GetCoopMarkerTeam(peer)) is Team team)
+            if (_slots.Count != 0 && (_teamBattle?.GetOrbObserverTeam(peer)
+                ?? _aiArena?.GetCoopOrbObserverTeam(peer)) is Team team)
             {
                 teams.Add(peer, team);
             }
         }
 
-        var allies = teams.ToLookup(pair => pair.Value, pair => pair.Key.ControlledAgent!);
+        var allies = teams.Where(pair => IsLivingAgent(pair.Key.ControlledAgent))
+            .ToLookup(pair => pair.Value, pair => pair.Key.ControlledAgent!);
         var positions = new Dictionary<Target, MarkerPosition>();
         var desired = new Dictionary<MissionPeer, HashSet<Target>>();
         foreach (MissionPeer peer in peers)
         {
-            if (peer.ControlledAgent is not { } viewer || !viewer.IsActive() || viewer.Health <= 0f)
+            Agent? viewer = IsLivingAgent(peer.ControlledAgent) ? peer.ControlledAgent : null;
+            if (viewer == null && !teams.ContainsKey(peer))
             {
                 continue;
             }
@@ -106,11 +108,11 @@ internal sealed class AdimiToolsTeamOrbSync : MissionLogic
             {
                 foreach (Agent ally in allies[team])
                 {
-                    AddTarget(viewer, new Target(ally, false), AllyRange, selected, positions);
+                    AddTarget(viewer, new Target(ally, false), range: null, selected, positions);
                 }
             }
 
-            if (_enemySlots.Count != 0)
+            if (viewer != null && _enemySlots.Count != 0)
             {
                 foreach (var (opponent, hasBox) in GetOpponents(peer))
                 {
@@ -175,10 +177,10 @@ internal sealed class AdimiToolsTeamOrbSync : MissionLogic
     private static Agent? GetLivingMount(Agent agent)
         => agent.MountAgent is { } mount && mount.IsActive() && mount.Health > 0f ? mount : null;
 
-    private static void AddTarget(Agent viewer, Target target, float range, HashSet<Target> selected, Dictionary<Target, MarkerPosition> positions)
+    private static void AddTarget(Agent? viewer, Target target, float? range, HashSet<Target> selected, Dictionary<Target, MarkerPosition> positions)
     {
         if (ReferenceEquals(viewer, target.Agent) || !target.Agent.IsActive() || target.Agent.Health <= 0f
-            || viewer.Position.DistanceSquared(target.Agent.Position) > range * range)
+            || (viewer != null && range.HasValue && viewer.Position.DistanceSquared(target.Agent.Position) > range.Value * range.Value))
         {
             return;
         }
@@ -223,6 +225,9 @@ internal sealed class AdimiToolsTeamOrbSync : MissionLogic
             GameNetwork.EndModuleEventAsServer();
         }
     }
+
+    private bool IsLivingAgent(Agent? agent)
+        => agent != null && Mission.AllAgents.Contains(agent) && agent.IsActive() && agent.Health > 0f;
 
     private void LoadSlots(string tag, List<SynchedMissionObject> destination)
     {
@@ -284,6 +289,13 @@ internal sealed class AdimiToolsTeamOrbSync : MissionLogic
                 }
             }
 
+            Vec3? observerPosition = null;
+            if (desired.Count != 0)
+            {
+                Agent? observerAnchor = IsLivingAgent(observer.ControlledAgent) ? observer.ControlledAgent : observer.FollowedAgent;
+                observerPosition = IsLivingAgent(observerAnchor) ? observerAnchor!.Position : null;
+            }
+
             foreach (var (slot, target) in desired)
             {
                 if (!views.TryGetValue(slot, out var view))
@@ -294,14 +306,16 @@ internal sealed class AdimiToolsTeamOrbSync : MissionLogic
 
                 MarkerPosition sample = positions[target];
                 Vec3 position = sample.Head;
-                Vec3 viewer = observer.ControlledAgent!.Position;
-                float dx = viewer.x - position.x, dy = viewer.y - position.y;
-                float lengthSquared = dx * dx + dy * dy;
                 Vec3 facing = view.Positioned ? view.Facing : new Vec3(0f, 1f, 0f);
-                if (float.IsFinite(lengthSquared) && lengthSquared > 0.0001f)
+                if (observerPosition is Vec3 viewer)
                 {
-                    float inverseLength = 1f / System.MathF.Sqrt(lengthSquared);
-                    facing = new Vec3(dx * inverseLength, dy * inverseLength, 0f);
+                    float dx = viewer.x - position.x, dy = viewer.y - position.y;
+                    float lengthSquared = dx * dx + dy * dy;
+                    if (float.IsFinite(lengthSquared) && lengthSquared > 0.0001f)
+                    {
+                        float inverseLength = 1f / System.MathF.Sqrt(lengthSquared);
+                        facing = new Vec3(dx * inverseLength, dy * inverseLength, 0f);
+                    }
                 }
 
                 bool canMove = sample.Mounted ? updateMounted : updateFoot;
@@ -312,9 +326,11 @@ internal sealed class AdimiToolsTeamOrbSync : MissionLogic
                     // preserves the original frame codec in the stock client.
                     MatrixFrame frame = MatrixFrame.Identity;
                     frame.origin = position;
-                    frame.rotation.s = new Vec3(-facing.y, facing.x, 0f);
-                    frame.rotation.f = new Vec3(0f, 0f, 1f);
-                    frame.rotation.u = facing;
+                    // Scale the synchronized object, so both ally and enemy
+                    // markers stay small regardless of the scene's mesh.
+                    frame.rotation.s = new Vec3(-facing.y * MarkerScale, facing.x * MarkerScale, 0f);
+                    frame.rotation.f = new Vec3(0f, 0f, MarkerScale);
+                    frame.rotation.u = new Vec3(facing.x * MarkerScale, facing.y * MarkerScale, 0f);
                     float duration = sample.Mounted ? MountedMoveDuration : FootMoveDuration;
                     Send(network, new SetMissionObjectFrameOverTime(slot.Id, ref frame, duration));
                     if (!view.Positioned)

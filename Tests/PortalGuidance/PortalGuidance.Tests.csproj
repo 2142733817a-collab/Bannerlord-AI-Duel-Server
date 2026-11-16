@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>12</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NoWarn>CS9113</NoWarn>
+    <RunAnalyzersDuringBuild>false</RunAnalyzersDuringBuild>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsTeleportDoors.cs" Link="TeleportDoors.cs" />
+    <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsDuelGuidanceBehavior.cs" Link="GuidanceBehavior.cs" />
+    <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsDuelGuidanceText.cs" Link="GuidanceText.cs" />
+    <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsMessageLanguage.cs" Link="Language.cs" />
+    <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsModeSelectorScope.cs" Link="ModeSelectorScope.cs" />
+    <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsDuelModes.cs" Link="DuelModes.cs" />
+    <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsDuelFt7Anvil.cs" Link="DuelFt7Anvil.cs" />
+  </ItemGroup>
+</Project>

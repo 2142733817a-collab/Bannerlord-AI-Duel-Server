@@ -16,6 +16,7 @@ internal sealed class AdimiToolsDuelGuidanceBehavior : MissionLogic
         public bool Ranged { get; set; }
         public bool Cavalry { get; set; }
         public bool Arena { get; set; }
+        public bool Archery { get; set; }
         public double NextErrorAt { get; set; }
     }
 
@@ -26,8 +27,10 @@ internal sealed class AdimiToolsDuelGuidanceBehavior : MissionLogic
         public bool SpawnPending { get; set; } = true;
         public bool RangedInside { get; set; }
         public bool CavalryInside { get; set; }
+        public bool ArcheryInside { get; set; }
         public bool RangedPending { get; set; }
         public bool CavalryPending { get; set; }
+        public bool ArcheryPending { get; set; }
         public HashSet<VolumeBox> ArenaInside { get; } = new(ReferenceEqualityComparer.Instance);
         public HashSet<VolumeBox> ArenaPending { get; } = new(ReferenceEqualityComparer.Instance);
         public double NextErrorAt { get; set; }
@@ -37,6 +40,7 @@ internal sealed class AdimiToolsDuelGuidanceBehavior : MissionLogic
     private const double RegionHintCooldownSeconds = 300d;
     private const string RangedTag = "Sagittarius_Tip";
     private const string CavalryTag = "Horse_Cavalry_Alert";
+    private const string ArcheryTag = "adimi_archery_area";
     private readonly Dictionary<MissionPeer, PlayerState> _players = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<MissionPeer> _spawnHintsShown = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<MissionPeer, Dictionary<AdimiToolsDuelGuidanceKind, double>> _regionHints = new(ReferenceEqualityComparer.Instance);
@@ -224,6 +228,7 @@ internal sealed class AdimiToolsDuelGuidanceBehavior : MissionLogic
 
         bool rangedInside = false;
         bool cavalryInside = false;
+        bool archeryInside = false;
         var arenaInside = new HashSet<VolumeBox>(ReferenceEqualityComparer.Instance);
         foreach (Region region in _regions)
         {
@@ -236,6 +241,7 @@ internal sealed class AdimiToolsDuelGuidanceBehavior : MissionLogic
 
                 rangedInside |= region.Ranged;
                 cavalryInside |= region.Cavalry;
+                archeryInside |= region.Archery;
                 if (region.Arena)
                 {
                     arenaInside.Add(region.Box);
@@ -253,10 +259,12 @@ internal sealed class AdimiToolsDuelGuidanceBehavior : MissionLogic
 
         state.RangedPending = rangedInside && (state.RangedPending || !state.RangedInside);
         state.CavalryPending = cavalryInside && (state.CavalryPending || !state.CavalryInside);
+        state.ArcheryPending = archeryInside && (state.ArcheryPending || !state.ArcheryInside);
         state.ArenaPending.IntersectWith(arenaInside);
         state.ArenaPending.UnionWith(arenaInside.Where(box => !state.ArenaInside.Contains(box)));
         state.RangedInside = rangedInside;
         state.CavalryInside = cavalryInside;
+        state.ArcheryInside = archeryInside;
         state.ArenaInside.Clear();
         state.ArenaInside.UnionWith(arenaInside);
 
@@ -276,6 +284,11 @@ internal sealed class AdimiToolsDuelGuidanceBehavior : MissionLogic
             messages.Add(AdimiToolsDuelGuidanceKind.Cavalry);
         }
 
+        if (state.ArcheryPending)
+        {
+            messages.Add(AdimiToolsDuelGuidanceKind.Archery);
+        }
+
         if (state.ArenaPending.Count != 0)
         {
             messages.Add(AdimiToolsDuelGuidanceKind.Arena);
@@ -293,6 +306,7 @@ internal sealed class AdimiToolsDuelGuidanceBehavior : MissionLogic
                 {
                     AdimiToolsDuelGuidanceKind.Ranged => state.RangedPending,
                     AdimiToolsDuelGuidanceKind.Cavalry => state.CavalryPending,
+                    AdimiToolsDuelGuidanceKind.Archery => state.ArcheryPending,
                     AdimiToolsDuelGuidanceKind.Arena => state.ArenaPending.Count != 0,
                     _ => false,
                 };
@@ -339,6 +353,10 @@ internal sealed class AdimiToolsDuelGuidanceBehavior : MissionLogic
                 {
                     state.CavalryPending = false;
                 }
+                else if (kind == AdimiToolsDuelGuidanceKind.Archery)
+                {
+                    state.ArcheryPending = false;
+                }
                 else if (kind == AdimiToolsDuelGuidanceKind.Arena)
                 {
                     state.ArenaPending.Clear();
@@ -361,7 +379,7 @@ internal sealed class AdimiToolsDuelGuidanceBehavior : MissionLogic
         _nextPollAt = 0d;
         _lastTime = Mission.CurrentTime;
         var regions = new Dictionary<VolumeBox, Region>(ReferenceEqualityComparer.Instance);
-        foreach (string tag in new[] { RangedTag, CavalryTag, "adimi_ai_area", "adimi_team_area" })
+        foreach (string tag in new[] { RangedTag, CavalryTag, ArcheryTag, "adimi_ai_area", "adimi_team_area" })
         {
             GameEntity[] entities;
             try
@@ -398,6 +416,7 @@ internal sealed class AdimiToolsDuelGuidanceBehavior : MissionLogic
 
                     region.Ranged |= tag == RangedTag;
                     region.Cavalry |= tag == CavalryTag;
+                    region.Archery |= tag == ArcheryTag;
                     region.Arena |= tag is "adimi_ai_area" or "adimi_team_area";
                 }
                 catch (Exception exception)

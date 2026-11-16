@@ -560,7 +560,8 @@ internal sealed class AdimiToolsAiArenaReadGuard : AgentComponent
             || (!defenseAnimation && upper is not (Agent.ActionCodeType.Idle or Agent.ActionCodeType.Guard
                 or Agent.ActionCodeType.Other or Agent.ActionCodeType.ReadyMelee))
             || stage is Agent.ActionStage.AttackRelease or Agent.ActionStage.DefendParry
-            || (upper == Agent.ActionCodeType.ReadyMelee && stage != Agent.ActionStage.AttackReady))
+            || (upper == Agent.ActionCodeType.ReadyMelee
+                && stage is not (Agent.ActionStage.AttackReady or Agent.ActionStage.AttackQuickReady)))
         {
             return false;
         }

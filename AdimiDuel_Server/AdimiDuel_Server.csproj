@@ -11,11 +11,13 @@
 		<!-- Building must not install files into a running game/server implicitly. -->
 		<DeployToBannerlordServer Condition="'$(DeployToBannerlordServer)' == ''">False</DeployToBannerlordServer>
 		<BannerlordValidationBuild Condition="'$(BannerlordValidationBuild)' == ''">False</BannerlordValidationBuild>
+		<EnableArcheryCompetition Condition="'$(EnableArcheryCompetition)' == ''">False</EnableArcheryCompetition>
 		<BannerlordReferencePlatform Condition="'$(BannerlordReferencePlatform)' == ''">Win64_Shipping_Server</BannerlordReferencePlatform>
 		<BannerlordReferencePath>$(MB_SERVER_PATH)\bin\$(BannerlordReferencePlatform)</BannerlordReferencePath>
 		<OutputPath Condition="'$(BannerlordOutputPath)' != ''">$(BannerlordOutputPath)</OutputPath>
 		<AppendTargetFrameworkToOutputPath>False</AppendTargetFrameworkToOutputPath>
 		<DefineConstants>$(DefineConstants);ADIMI_SERVER</DefineConstants>
+		<DefineConstants Condition="'$(EnableArcheryCompetition)' == 'True'">$(DefineConstants);ADIMI_ENABLE_ARCHERY</DefineConstants>
 		<GeneratePackageOnBuild>False</GeneratePackageOnBuild>
 		<SkipFunctionsDepsCopy>False</SkipFunctionsDepsCopy>
 	</PropertyGroup>

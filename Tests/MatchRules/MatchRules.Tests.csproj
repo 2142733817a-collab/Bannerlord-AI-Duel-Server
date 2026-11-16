@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RunAnalyzersDuringBuild>false</RunAnalyzersDuringBuild>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsDuelModes.cs" Link="AdimiToolsDuelModes.cs" />
+    <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsTeamBattlePolicy.cs" Link="AdimiToolsTeamBattlePolicy.cs" />
+    <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsTeamBattleRelations.cs" Link="AdimiToolsTeamBattleRelations.cs" />
+    <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsTeamBattleRetirement.cs" Link="AdimiToolsTeamBattleRetirement.cs" />
+    <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsDuelBoundaryReadiness.cs" Link="AdimiToolsDuelBoundaryReadiness.cs" />
+    <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsSharedArena.cs" Link="AdimiToolsSharedArena.cs" />
+    <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsMessageLanguage.cs" Link="AdimiToolsMessageLanguage.cs" />
+  </ItemGroup>
+</Project>
