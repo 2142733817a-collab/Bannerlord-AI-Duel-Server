@@ -3,12 +3,25 @@ using TaleWorlds.Engine;
 using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
 
+if (args.Length == 1 && args[0] == "en")
+{
+    Environment.SetEnvironmentVariable(AdimiToolsMessageLanguage.EnvironmentVariable, "en");
+    string text = AdimiToolsDuelGuidanceText.Get(AdimiToolsDuelGuidanceKind.Archery);
+    if (text != "The archery range is being prepared. Stay tuned!")
+        throw new InvalidOperationException("English archery notice is incorrect.");
+    Console.WriteLine("PASS: English archery notice.");
+    return;
+}
+
 Environment.SetEnvironmentVariable(AdimiToolsMessageLanguage.EnvironmentVariable, "zh");
 
 static void Check(bool condition, string message)
 {
     if (!condition) throw new InvalidOperationException(message);
 }
+
+string spectatorHint = AdimiToolsDuelGuidanceText.GetSpectatorUsage();
+Check(spectatorHint.Contains("!spec") && spectatorHint.Contains("!play"), "Spectator hint must show both commands");
 
 static (MissionPeer peer, NetworkCommunicator network, Agent agent) AddPlayer(Mission mission, int id, float x)
 {
@@ -120,17 +133,25 @@ door.OnUse(actor, 0);
 Check(actor.Teleports == beforeLegacy + 1, "Legacy standing point stopped working outside combat");
 
 var (_, network2, actor2) = AddPlayer(mission, 2, -10);
+var (_, network3, _) = AddPlayer(mission, 3, 35);
 actor.Position = new Vec3(-10, 0, 0);
 var guidance = new AdimiToolsDuelGuidanceBehavior { Mission = mission };
 guidance.AfterStart();
 void Tick(double time) { mission.CurrentTime = time; guidance.OnMissionTick(0.25f); }
-int Hints(NetworkCommunicator n) => n.Messages.Count(message => message == "射手场即将完工，敬请期待！");
+const string archeryMessage = "射手场地正在完善中，敬请期待！";
+int Hints(NetworkCommunicator n) => n.AdminMessages.Count(message => message.Message == archeryMessage && message.Banner);
 
 Tick(0);
 Check(Hints(network) == 0 && Hints(network2) == 0, "No range hint outside archery Box");
+Check(Hints(network3) == 1, "A player spawning inside the range receives the targeted banner");
+Check(network3.GuidanceSounds == 0, "A concurrent first-spawn hint does not add a second sound");
+Check(network3.AdminMessages.Count == 1 && !network3.Messages.Contains(archeryMessage),
+    "The range hint uses one admin packet instead of a duplicate ordinary chat line");
 actor.Position = new Vec3(35, 0, 0);
 Tick(0.5);
 Check(Hints(network) == 1, "First entry must show the requested range message");
+Check(network.AdminMessages.Count == 1 && network.AdminMessages[0].Banner, "The range message enables the top banner");
+Check(Hints(network2) == 0, "A player's entry must not send another player an announcement");
 actor2.Position = new Vec3(35, 0, 0);
 Tick(1);
 Check(Hints(network2) == 1, "Cooldown must be independent for each player");

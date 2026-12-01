@@ -8,7 +8,8 @@ using AdimiDuel_Server.Duel;
 // Null inputs would fail immediately if either real producer passed its guard.
 if (args.Length == 3 && args[0] == "compiled")
 {
-    Environment.SetEnvironmentVariable("ADIMI_RECORD_MATCHES", null);
+    // A previous deployment's opt-in variable must not bypass the code switch.
+    Environment.SetEnvironmentVariable("ADIMI_RECORD_MATCHES", "1");
     string binary = Path.GetFullPath(args[1]);
     string engineDirectory = Path.GetFullPath(args[2]);
     AssemblyLoadContext.Default.Resolving += (context, name) =>
@@ -18,6 +19,13 @@ if (args.Length == 3 && args[0] == "compiled")
     };
 
     Assembly server = AssemblyLoadContext.Default.LoadFromAssemblyPath(binary);
+    Type policy = server.GetType("AdimiDuel_Server.Duel.AdimiToolsMatchRecording", throwOnError: true)!;
+    PropertyInfo enabledProperty = policy.GetProperty("Enabled", BindingFlags.Static | BindingFlags.NonPublic)!;
+    if ((bool)enabledProperty.GetValue(null)!) throw new InvalidOperationException("Compiled capture was enabled.");
+
+    Type store = server.GetType("AdimiDuel_Server.Duel.AdimiToolsAiLearningStore", throwOnError: true)!;
+    MethodInfo enqueue = store.GetMethod("TryEnqueue", BindingFlags.Static | BindingFlags.Public)!;
+    if ((bool)enqueue.Invoke(null, new object?[] { null })!) throw new InvalidOperationException("Compiled store accepted a record.");
     Type pvp = server.GetType("AdimiDuel_Server.Duel.AdimiToolsPvpLearningBehavior", throwOnError: true)!;
     object pvpObject = RuntimeHelpers.GetUninitializedObject(pvp);
     MethodInfo pvpBegin = pvp.GetMethod("Begin", BindingFlags.Instance | BindingFlags.NonPublic)!;
@@ -27,7 +35,7 @@ if (args.Length == 3 && args[0] == "compiled")
     object aiObject = RuntimeHelpers.GetUninitializedObject(ai);
     MethodInfo aiBegin = ai.GetMethod("BeginLearning", BindingFlags.Instance | BindingFlags.NonPublic)!;
     aiBegin.Invoke(aiObject, new object?[] { null, null, null });
-    Console.WriteLine("PASS: actual compiled PvP and AI capture entry points return while recording is paused.");
+    Console.WriteLine("PASS: compiled AI/PvP entry points and store remain disabled with the old opt-in variable set.");
     return;
 }
 
@@ -36,8 +44,7 @@ if (args.Length != 1 || args[0] is not ("paused" or "enabled"))
     throw new ArgumentException("Pass paused or enabled in a fresh process.");
 }
 
-bool enabled = args[0] == "enabled";
-Environment.SetEnvironmentVariable(AdimiToolsMatchRecording.EnvironmentVariable, enabled ? "1" : null);
+Environment.SetEnvironmentVariable("ADIMI_RECORD_MATCHES", args[0] == "enabled" ? "1" : null);
 string temporaryRoot = Path.GetFullPath(Path.GetTempPath());
 string directory = Path.Combine(temporaryRoot, "adimi-recording-test-" + Guid.NewGuid().ToString("N"));
 Environment.SetEnvironmentVariable("ADIMI_AI_TRAINING_PATH", directory);
@@ -47,16 +54,12 @@ static void Check(bool condition, string message)
     if (!condition) throw new InvalidOperationException(message);
 }
 
-Check(AdimiToolsMatchRecording.Enabled == enabled, "Incorrect process recording setting.");
-foreach (string? setting in new string?[] { null, "", "0", "true", "yes", "11", "1x" })
+Check(!AdimiToolsMatchRecording.Enabled, "Recording is not disabled in code.");
+foreach (string? setting in new string?[] { null, "", "0", "true", "yes", "1", " 1 " })
 {
-    Check(!AdimiToolsMatchRecording.IsEnabledSetting(setting), "An unsupported value enabled capture.");
+    Environment.SetEnvironmentVariable("ADIMI_RECORD_MATCHES", setting);
+    Check(!AdimiToolsMatchRecording.Enabled, "An environment setting enabled capture.");
 }
-Check(AdimiToolsMatchRecording.IsEnabledSetting(" 1 "), "Explicit opt-in should be recognized.");
-
-// Runtime changes do not partly switch on/off an in-progress round.
-Environment.SetEnvironmentVariable(AdimiToolsMatchRecording.EnvironmentVariable, enabled ? null : "1");
-Check(AdimiToolsMatchRecording.Enabled == enabled, "The process recording policy changed mid-run.");
 
 AdimiToolsAiLearningEpisode MakeEpisode(string type) => new()
 {
@@ -67,14 +70,11 @@ AdimiToolsAiLearningEpisode MakeEpisode(string type) => new()
     Outcome = "aborted",
 };
 
-if (!enabled)
+foreach (string type in new[] { "ai", "pvp", "team_pvp" })
 {
-    foreach (string type in new[] { "ai", "pvp", "team_pvp" })
-    {
-        Check(!AdimiToolsAiLearningStore.TryEnqueue(MakeEpisode(type)), "Paused store accepted " + type);
-    }
-    Check(!Directory.Exists(directory), "A rejected record initialized the writer.");
+    Check(!AdimiToolsAiLearningStore.TryEnqueue(MakeEpisode(type)), "Paused store accepted " + type);
 }
+Check(!Directory.Exists(directory), "A rejected record initialized the writer.");
 
 Directory.CreateDirectory(directory);
 string journal = Path.Combine(directory, "episodes.jsonl");
@@ -84,8 +84,8 @@ AdimiToolsAiLearningStore.EnsureInitialized();
 
 foreach (string type in new[] { "ai", "pvp", "team_pvp" })
 {
-    Check(AdimiToolsAiLearningStore.TryEnqueue(MakeEpisode(type)) == enabled,
-        "Unexpected queue result after initialization for " + type);
+    Check(!AdimiToolsAiLearningStore.TryEnqueue(MakeEpisode(type)),
+        "Paused store accepted a record after initialization for " + type);
 }
 
 var field = typeof(AdimiToolsAiLearningStore).GetField("Instance", BindingFlags.NonPublic | BindingFlags.Static)
@@ -95,7 +95,7 @@ Check(await lazy.Value.CompleteAsync(TimeSpan.FromSeconds(10)), "The test writer
 
 string result = File.ReadAllText(journal);
 Check(result.StartsWith(original, StringComparison.Ordinal), "Existing records changed.");
-Check(result.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length == (enabled ? 4 : 1),
+Check(result.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length == 1,
     "Unexpected number of saved match records.");
 
 // Only remove the unique test directory that this process created in Temp.
@@ -104,4 +104,4 @@ Check(fullDirectory.StartsWith(temporaryRoot, StringComparison.OrdinalIgnoreCase
     && Path.GetFileName(fullDirectory).StartsWith("adimi-recording-test-", StringComparison.Ordinal),
     "Refusing to remove a directory outside the test location.");
 Directory.Delete(fullDirectory, recursive: true);
-Console.WriteLine($"PASS: recording {args[0]}, AI/PvP/team queue and existing journal preservation.");
+Console.WriteLine($"PASS: recording disabled ({args[0]} environment), AI/PvP/team queue and existing journal preservation.");

@@ -124,6 +124,8 @@ namespace TaleWorlds.MountAndBlade
         public bool IsServerPeer { get; set; }
         public VirtualPlayer VirtualPlayer { get; } = new();
         public List<string> Messages { get; } = new();
+        public List<(string Message, bool Banner)> AdminMessages { get; } = new();
+        public int GuidanceSounds { get; set; }
         public T? GetComponent<T>() where T : class => Peer as T;
     }
 
@@ -187,7 +189,16 @@ namespace AdimiToolsShared
     public static class AdimiToolsNotifier
     {
         public static void ServerSendMessageToPlayer(NetworkCommunicator network, string message) => network.Messages.Add(message);
-        public static void ServerSendGuidanceToPlayer(NetworkCommunicator network, string message, bool sound = false) => network.Messages.Add(message);
+        public static void ServerSendGuidanceToPlayer(NetworkCommunicator network, string message, bool sound = false)
+        {
+            network.Messages.Add(message);
+            if (sound) network.GuidanceSounds++;
+        }
+        public static void AdminAnnouncement(NetworkCommunicator? network, string message, bool isBroadcast)
+        {
+            if (network == null) throw new InvalidOperationException("Archery announcements must be targeted to a player.");
+            network.AdminMessages.Add((message, isBroadcast));
+        }
     }
 }
 

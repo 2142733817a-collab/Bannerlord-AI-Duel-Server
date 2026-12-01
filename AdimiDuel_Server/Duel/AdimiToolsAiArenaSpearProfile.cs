@@ -54,7 +54,7 @@ internal sealed class AdimiToolsAiArenaSpearProfile
         try
         {
             var classes = MultiplayerClassDivisions.GetMPHeroClasses().ToArray();
-            var result = new List<AdimiToolsAiArenaSpearProfile>(Selections.Length + 1);
+            var result = new List<AdimiToolsAiArenaSpearProfile>(Selections.Length);
             foreach (var selection in Selections)
             {
                 BasicCultureObject? culture = classes.Select(hero => hero.Culture)
@@ -67,18 +67,19 @@ internal sealed class AdimiToolsAiArenaSpearProfile
                     return false;
                 }
 
+                bool hasShield = Enumerable.Range((int)EquipmentIndex.WeaponItemBeginSlot,
+                        (int)EquipmentIndex.NumPrimaryWeaponSlots - (int)EquipmentIndex.WeaponItemBeginSlot)
+                    .Any(index => profile!.Equipment[(EquipmentIndex)index].Item?.ItemType == ItemObject.ItemTypeEnum.Shield);
+                if (!hasShield)
+                {
+                    reason = AdimiToolsMessageLanguage.Select($"{selection.culture} 的原版步兵没有可用的盾牌，本次挑战未开始。",
+                        $"Native infantry for {selection.culture} has no shield. The challenge was not started.");
+                    return false;
+                }
+
                 result.Add(profile!);
             }
 
-            AdimiToolsAiArenaSpearProfile? voulgier = CreateVlandianVoulgier(result.First(profile => profile.Culture.StringId == "vlandia"));
-            if (voulgier == null)
-            {
-                reason = AdimiToolsMessageLanguage.Select("瓦兰迪亚的原版斧枪兵数据不可用，本次挑战未开始。",
-                    "Native Vlandian Voulgier data is unavailable. The challenge was not started.");
-                return false;
-            }
-
-            result.Add(voulgier);
             profiles = result.AsReadOnly();
             reason = string.Empty;
             return true;
@@ -204,28 +205,4 @@ internal sealed class AdimiToolsAiArenaSpearProfile
         }
     }
 
-    private static AdimiToolsAiArenaSpearProfile? CreateVlandianVoulgier(AdimiToolsAiArenaSpearProfile spearman)
-    {
-        const string classId = "mp_shock_infantry_vlandia";
-        var heroClass = MultiplayerClassDivisions.GetMPHeroClasses(spearman.Culture)
-            .FirstOrDefault(hero => hero.StringId == classId && hero.HeroCharacter != null
-                && hero.HeroCharacter.IsInfantry && hero.HeroCharacter.StringId == classId + "_hero");
-        if (heroClass == null)
-        {
-            return null;
-        }
-
-        Equipment equipment = heroClass.HeroCharacter.Equipment.Clone();
-        ItemObject? voulge = equipment[EquipmentIndex.Weapon0].Item;
-        if (voulge?.StringId != "mp_vlandian_polearm"
-            || !voulge.Weapons.Any(weapon => !weapon.IsRangedWeapon && weapon.WeaponClass == WeaponClass.TwoHandedPolearm))
-        {
-            return null;
-        }
-
-        equipment[EquipmentIndex.Weapon2] = spearman.Equipment[EquipmentIndex.Weapon2];
-        equipment[EquipmentIndex.Horse] = default;
-        equipment[EquipmentIndex.HorseHarness] = default;
-        return new AdimiToolsAiArenaSpearProfile(heroClass, equipment);
-    }
 }

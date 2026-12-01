@@ -1118,6 +1118,12 @@ internal class AdimiToolsMissionMultiplayerDuel : MissionMultiplayerGameModeBase
     protected override void HandleNewClientAfterSynchronized(NetworkCommunicator networkPeer)
     {
         MissionPeer missionPeer = networkPeer.GetComponent<MissionPeer>();
+        if (networkPeer.IsStreamer || networkPeer.IsWatcher)
+        {
+            missionPeer.Team = Mission.SpectatorTeam;
+            return;
+        }
+
         missionPeer.Team = Mission.AttackerTeam;
         _peersAndSelections.Add(new KeyValuePair<MissionPeer, TroopType>(missionPeer, TroopType.Invalid));
     }
@@ -1142,8 +1148,12 @@ internal class AdimiToolsMissionMultiplayerDuel : MissionMultiplayerGameModeBase
             if (networkPeer != networkPeer2)
             {
                 MissionPeer missionPeer = networkPeer2.GetComponent<MissionPeer>();
-                if (missionPeer != null)
+                if (missionPeer != null && !missionPeer.IsSpectator && MissionNetworkComponent.HasValidTroopIndex(missionPeer))
                 {
+                    GameNetwork.BeginModuleEventAsServer(networkPeer);
+                    GameNetwork.WriteMessage(new UpdateSelectedTroopIndex(networkPeer2, missionPeer.SelectedTroopIndex));
+                    GameNetwork.EndModuleEventAsServer();
+
                     GameNetwork.BeginModuleEventAsServer(networkPeer);
                     GameNetwork.WriteMessage(new SyncPerksForCurrentlySelectedTroop(networkPeer2, missionPeer.Perks[missionPeer.SelectedTroopIndex]));
                     GameNetwork.EndModuleEventAsServer();

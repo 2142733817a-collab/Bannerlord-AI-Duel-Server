@@ -50,6 +50,11 @@ internal static class AdimiToolsDuelGuidanceText
     public static string GetModeUsage()
         => $"{Highlight(AdimiToolsMessageLanguage.Select("【赛制用法】", "【Match Formats】"))}\n{GetModeSwitchInstruction()}";
 
+    public static string GetSpectatorUsage()
+        => AdimiToolsMessageLanguage.IsEnglish
+            ? $"{Highlight("【Spectator】")} Type !spec to spectate, !play to return."
+            : $"{Highlight("【观战】")}输入 !spec 观战，!play 返回参战。";
+
     public static string GetCurrentMode(string modeName)
         => AdimiToolsMessageLanguage.IsEnglish
             ? $"{Highlight("【Current Format】")}\nCurrent format: {HighlightNumbers(FormatMode(modeName))}.\n{GetModeSwitchInstruction()}"
@@ -71,7 +76,7 @@ internal static class AdimiToolsDuelGuidanceText
             return GetEnglishAiSpawn(count, difficulty, spearInfantry, kind);
         }
 
-        string? independentTroop = spearInfantry ? "持矛步兵"
+        string? independentTroop = spearInfantry ? "持盾步兵"
             : kind == 2 ? (difficulty == 3 ? "困难射手" : "顶级射手")
             : kind == 3 ? "骑射手" : kind == 4 ? "困难骑兵" : null;
         string troop = independentTroop ?? difficulty switch
@@ -81,11 +86,11 @@ internal static class AdimiToolsDuelGuidanceText
             _ => "简单 AI",
         };
         string details = independentTroop != null
-            ? $"本场 AI 来自同一个随机阵营。{(difficulty == 3 ? (kind == 2 ? "\n生命上限翻倍。" : "\n熟练度 330，生命上限翻倍。") : string.Empty)}"
+            ? $"本场 AI 来自同一个随机阵营。{(spearInfantry ? "\n每名步兵有 50% 概率携带矛。" : difficulty == 3 ? (kind == 2 ? "\n生命上限翻倍。" : "\n熟练度 330，生命上限翻倍。") : string.Empty)}"
             : difficulty switch
             {
                 2 => "兵种、装备与你当前相同。\n熟练度 +50，生命上限翻倍。",
-                3 => "六国随机同阵营步兵，持巨剑。\n熟练度 330，生命上限翻倍并加强护甲。",
+                3 => "六国随机同阵营步兵，随机持大锤、巨剑、剑盾或锤盾。\n熟练度 330，生命上限翻倍并加强护甲。",
                 _ => "兵种、装备与你当前相同。",
             };
         return $"{Highlight("【生成 AI】")}\n3 秒后生成 {Highlight(count.ToString(System.Globalization.CultureInfo.InvariantCulture))} 名{troop}。\n{details}\n"
@@ -114,7 +119,7 @@ internal static class AdimiToolsDuelGuidanceText
     private static string GetEnglishAiSpawn(int count, int difficulty, bool spearInfantry, int kind)
     {
         bool single = count == 1;
-        string? independentTroop = spearInfantry ? (single ? "spearman" : "spearmen")
+        string? independentTroop = spearInfantry ? (single ? "shield infantry soldier" : "shield infantry soldiers")
             : kind == 2 ? (difficulty == 3
                 ? (single ? "hard archer" : "hard archers")
                 : (single ? "elite archer" : "elite archers"))
@@ -127,11 +132,11 @@ internal static class AdimiToolsDuelGuidanceText
             _ => "easy AI",
         };
         string details = independentTroop != null
-            ? $"All AI use the same randomly chosen faction.{(difficulty == 3 ? (kind == 2 ? "\nDouble health." : "\nSkill 330; double health.") : string.Empty)}"
+            ? $"All AI use the same randomly chosen faction.{(spearInfantry ? "\nEach soldier has a 50% chance of a spear." : difficulty == 3 ? (kind == 2 ? "\nDouble health." : "\nSkill 330; double health.") : string.Empty)}"
             : difficulty switch
             {
                 2 => "Same troop and equipment as you.\nSkill +50; double health.",
-                3 => "Same random faction from six; greatsword infantry.\nSkill 330; double health and improved armor.",
+                3 => "Same random faction from six; random maul, greatsword, sword and shield, or mace and shield.\nSkill 330; double health and improved armor.",
                 _ => "Same troop and equipment as you.",
             };
         string verb = single ? "spawns" : "spawn";
@@ -156,7 +161,7 @@ internal static class AdimiToolsDuelGuidanceText
         ? GetEnglishContent(kind)
         : kind switch
     {
-        AdimiToolsDuelGuidanceKind.Archery => "射手场即将完工，敬请期待！",
+        AdimiToolsDuelGuidanceKind.Archery => "射手场地正在完善中，敬请期待！",
         AdimiToolsDuelGuidanceKind.Ranged => "【射手区·北方】\n穿过隧道可选取远程武器。\n"
             + "也可经观众席传送门直达射手场地。\n"
             + "挥砍对应石像召唤 AI，敲击次数决定数量。\n"
@@ -177,7 +182,7 @@ internal static class AdimiToolsDuelGuidanceText
 
     private static string GetEnglishContent(AdimiToolsDuelGuidanceKind kind) => kind switch
     {
-        AdimiToolsDuelGuidanceKind.Archery => "The archery range is coming soon. Stay tuned!",
+        AdimiToolsDuelGuidanceKind.Archery => "The archery range is being prepared. Stay tuned!",
         AdimiToolsDuelGuidanceKind.Ranged => "【Archer Area · North】\nGo through the tunnel for ranged weapons.\n"
             + "Or use the spectator portal to reach the archery range.\n"
             + "Strike the matching statue to summon AI; each hit adds one.\n"

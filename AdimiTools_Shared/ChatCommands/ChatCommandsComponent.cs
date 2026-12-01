@@ -18,6 +18,8 @@ public class ChatCommandsComponent : GameHandler
         _commands = new ChatCommand[]
         {
             _firstToCommand,
+            new SpectatorCommand(returnToPlay: false),
+            new SpectatorCommand(returnToPlay: true),
         };
     }
 

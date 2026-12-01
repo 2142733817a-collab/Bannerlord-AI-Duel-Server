@@ -295,9 +295,11 @@ internal sealed class AdimiToolsDuelGuidanceBehavior : MissionLogic
         }
 
         bool soundUsed = false;
-        // Spawn has priority so the first spawn and first arena entry share
-        // one cue. A hash-set alone must not determine audible ordering.
-        foreach (AdimiToolsDuelGuidanceKind kind in messages.OrderBy(kind => kind == state.SpawnKind ? 0 : 1).ThenBy(kind => kind))
+        // The stock admin banner plays its own sound. Send it first when
+        // present so a concurrent spawn/arena hint does not add a second cue.
+        foreach (AdimiToolsDuelGuidanceKind kind in messages
+            .OrderBy(kind => kind == AdimiToolsDuelGuidanceKind.Archery ? 0 : kind == state.SpawnKind ? 1 : 2)
+            .ThenBy(kind => kind))
         {
             try
             {
@@ -324,8 +326,23 @@ internal sealed class AdimiToolsDuelGuidanceBehavior : MissionLogic
                         message += "\n" + AdimiToolsDuelGuidanceText.GetCurrentMode(AdimiToolsDuelModes.GetModeName(config.FirstToLimit));
                     }
 
-                    AdimiToolsNotifier.ServerSendGuidanceToPlayer(network, message, playSound);
-                    soundUsed |= playSound;
+                    if (firstSpawnHint)
+                    {
+                        message += "\n" + AdimiToolsDuelGuidanceText.GetSpectatorUsage();
+                    }
+
+                    if (kind == AdimiToolsDuelGuidanceKind.Archery)
+                    {
+                        // The packet goes only to this peer; the flag enables
+                        // the client's banner and purple administrator line.
+                        AdimiToolsNotifier.AdminAnnouncement(network, message, isBroadcast: true);
+                        soundUsed = true;
+                    }
+                    else
+                    {
+                        AdimiToolsNotifier.ServerSendGuidanceToPlayer(network, message, playSound);
+                        soundUsed |= playSound;
+                    }
                 }
 
                 if (showRegion)

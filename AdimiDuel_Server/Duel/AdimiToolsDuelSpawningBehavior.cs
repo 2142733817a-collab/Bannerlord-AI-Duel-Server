@@ -53,7 +53,8 @@ internal class AdimiToolsDuelSpawningBehavior : DuelSpawningBehavior
             bool hasPendingAiRespawn = missionPeer != null && aiArena?.HasPendingAiRespawn(missionPeer) == true;
             bool hasPendingTeamRespawn = missionPeer != null && teamBattle?.HasPendingRoundRespawn(missionPeer) == true;
             InPlaceDuelRespawn? inPlaceDuel = missionPeer == null ? null : GetInPlaceDuelRespawn(missionPeer);
-            if (missionPeer == null || missionPeer.ControlledAgent != null || !missionPeer.HasSpawnedAgentVisuals
+            if (missionPeer == null || ReferenceEquals(missionPeer.Team, Mission.SpectatorTeam)
+                || missionPeer.ControlledAgent != null || !missionPeer.HasSpawnedAgentVisuals
                 || (!hasPendingAiRespawn && !hasPendingTeamRespawn && inPlaceDuel == null && CanUpdateSpawnEquipment(missionPeer)))
             {
                 continue;

@@ -79,8 +79,10 @@ internal sealed class AdimiToolsAiArenaBehavior : MissionLogic
         public int Difficulty { get; set; } = AdimiToolsAiArenaDifficulty.Simple;
         public bool Enhanced => Difficulty != AdimiToolsAiArenaDifficulty.Simple;
         public AdimiToolsAiArenaHardProfile? HardProfile { get; set; }
+        public IReadOnlyList<AdimiToolsAiHardWeapon>? HardWeapons { get; set; }
         public IReadOnlyList<AdimiToolsAiArenaSpearProfile>? SpearCandidates { get; set; }
         public List<AdimiToolsAiArenaSpearProfile> SpearProfiles { get; } = new();
+        public IReadOnlyList<bool>? SpearWeapons { get; set; }
         public IReadOnlyList<AdimiToolsAiArenaRangedProfile>? RangedCandidates { get; set; }
         public AdimiToolsAiArenaRangedProfile? RangedProfile { get; set; }
         public IReadOnlyList<AdimiToolsAiArenaCavalryProfile>? CavalryCandidates { get; set; }
@@ -747,7 +749,7 @@ internal sealed class AdimiToolsAiArenaBehavior : MissionLogic
             && (arena.Difficulty != difficulty || (arena.SpearCandidates != null) != spearInfantry))
         {
             string selected = arena.SpearCandidates != null
-                ? MessageText("持矛步兵", "spearmen") : AdimiToolsAiArenaDifficulty.GetName(arena.Difficulty) + " AI";
+                ? MessageText("持盾步兵", "shield infantry") : AdimiToolsAiArenaDifficulty.GetName(arena.Difficulty) + " AI";
             Notify(peer, AdimiToolsDuelGuidanceText.GetAiSwitchNotice(
                 MessageText($"本次已选择{selected}，请继续敲击同一种触发物，或等本次挑战结束后再切换。",
                     $"You selected {selected}. Hit the same trigger again, or wait until this challenge ends to switch.")), ordinaryChat: true);
@@ -4623,6 +4625,13 @@ internal sealed class AdimiToolsAiArenaBehavior : MissionLogic
             return;
         }
 
+        // Choose each fighter's equipment once, then reuse it across FT rounds.
+        int botCount = arena.SpawnPositions.Count;
+        arena.HardWeapons = arena.HardProfile == null ? null : Enumerable.Range(0, botCount)
+            .Select(_ => AdimiToolsAiArenaLoadoutEquipment.HardWeaponFromRoll(MBRandom.RandomInt(8))).ToArray();
+        arena.SpearWeapons = arena.SpearCandidates == null ? null : Enumerable.Range(0, botCount)
+            .Select(_ => AdimiToolsAiArenaLoadoutEquipment.KeepSpearFromRoll(MBRandom.RandomInt(2))).ToArray();
+
         // Freeze the current A/B occupants in the same tick that clears the
         // field and spawns the first round, after any barrier or cleanup wait.
         if (arena.Area != null && Mission.GetMissionBehavior<AdimiToolsTeamBattleBehavior>() is { } teamBattle)
@@ -4682,10 +4691,10 @@ internal sealed class AdimiToolsAiArenaBehavior : MissionLogic
         SpawnRoundBots(arena, ownerAgent);
         BeginLearning(arena, owner, ownerAgent);
         _duelMode?.BeginAiChallengeDisplay(arena.Id, owner, ownerAgent, arena.StartedAiCount, arena.Difficulty,
-            arena.SpearCandidates != null ? MessageText("持矛步兵", "Spear Infantry") : arena.CavalryProfile?.TroopName ?? arena.RangedProfile?.TroopName ?? arena.HardProfile?.TroopName);
+            arena.SpearCandidates != null ? MessageText("持盾步兵", "Shield Infantry") : arena.CavalryProfile?.TroopName ?? arena.RangedProfile?.TroopName ?? arena.HardProfile?.TroopName);
         string opponents = arena.Kind switch
         {
-            AdimiToolsAiArenaKind.Spear => MessageText("持矛步兵", "spear infantry"),
+            AdimiToolsAiArenaKind.Spear => MessageText("持盾步兵", "shield infantry"),
             AdimiToolsAiArenaKind.Archer => arena.Difficulty == AdimiToolsAiArenaDifficulty.Hard
                 ? MessageText("困难射手", "hard archer") : MessageText("顶级射手", "elite archer"),
             AdimiToolsAiArenaKind.HorseArcher => MessageText("骑射手", "horse archer"),
@@ -4744,15 +4753,20 @@ internal sealed class AdimiToolsAiArenaBehavior : MissionLogic
         int profileIndex = 0;
         foreach (Vec3 position in arena.SpawnPositions)
         {
-            AdimiToolsAiArenaSpearProfile? spear = arena.SpearCandidates != null ? arena.SpearProfiles[profileIndex] : null;
-            AdimiToolsAiLoadout? loadout = arena.BotLoadouts?[profileIndex++];
+            int index = profileIndex++;
+            AdimiToolsAiArenaSpearProfile? spear = arena.SpearCandidates != null ? arena.SpearProfiles[index] : null;
+            AdimiToolsAiLoadout? loadout = arena.BotLoadouts?[index];
             AdimiToolsAiArenaRangedProfile? ranged = arena.RangedProfile;
             AdimiToolsAiArenaCavalryProfile? cavalry = arena.CavalryProfile;
             BasicCharacterObject botCharacter = cavalry?.Character ?? ranged?.Character ?? spear?.Character ?? arena.HardProfile?.Character ?? arena.OriginalCharacter!.AgentCharacter;
             Equipment botEquipment = loadout?.Equipment ?? cavalry?.Equipment ?? ranged?.Equipment ?? spear?.Equipment ?? arena.HardProfile?.Equipment ?? arena.Equipment!;
             if (arena.HardProfile != null)
             {
-                botEquipment = arena.HardProfile.CreateSpawnEquipment(botEquipment);
+                botEquipment = arena.HardProfile.CreateSpawnEquipment(botEquipment, arena.HardWeapons![index]);
+            }
+            else if (spear != null)
+            {
+                botEquipment = AdimiToolsAiArenaLoadoutEquipment.CreateSpearEquipment(botEquipment, spear.Equipment, arena.SpearWeapons![index]);
             }
 
             var appearance = _aiAppearance.Create(botCharacter, botEquipment);
@@ -5604,8 +5618,10 @@ internal sealed class AdimiToolsAiArenaBehavior : MissionLogic
                 arena.Banner = null;
                 arena.Difficulty = AdimiToolsAiArenaDifficulty.Simple;
                 arena.HardProfile = null;
+                arena.HardWeapons = null;
                 arena.SpearCandidates = null;
                 arena.SpearProfiles.Clear();
+                arena.SpearWeapons = null;
                 arena.RangedCandidates = null;
                 arena.RangedProfile = null;
                 arena.CavalryCandidates = null;
