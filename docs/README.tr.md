@@ -1,22 +1,22 @@
-# Bannerlord Yapay Zekâ Düello Sunucusu
+# Bannerlord — дуэльный сервер с ИИ
 
-[English](../README.md)　·　[简体中文](README.zh-CN.md)　·　[日本語](README.ja.md)　·　[Русский](README.ru.md)　·　**Türkçe**
+[English](../README.md)　·　[简体中文](README.zh-CN.md)　·　[日本語](README.ja.md)　·　**Русский**　·　[Türkçe](README.tr.md)
 
-**Mount & Blade II: Bannerlord** içinde düello yapın, takım savaşlarına katılın veya botlarla antrenman yapın. Mod yalnızca sunucuya kurulur. Oyuncular standart oyun istemcisiyle katılabilir.
+**Oyuncuların mod kurması gerekmez.** Standart **Mount & Blade II: Bannerlord** istemcisiyle düello yapabilir, takım savaşlarına katılabilir veya botlarla antrenman yapabilirsiniz.
 
-| Mod | Nasıl oynanır? |
+| Режим | Как играть |
 | --- | --- |
-| Düello | `!ft 1`, `!ft 2` veya `!ft 3` ile kazanmak için gereken galibiyet sayısını seçin. Seçimler farklıysa tek raunt oynanır. |
-| Takım savaşı | A ve B hazırlık alanlarına geçin. Kadrolar üç saniye değişmezse maç başlar. Takımların eşit sayıda oyuncusu olması gerekmez. |
-| Botlarla antrenman | Zorluk heykeline vurun. Tekrar vurarak bot sayısını ona kadar çıkarabilirsiniz. Kolay düzeyde bot ekipmanınızı kopyalar, orta düzeyde becerisi ve canı artar, zor düzeyde silah ve taktikler çeşitlenir. |
-| İzleyici | Maçlar arasında izlemek için `!spec`, geri dönmek için `!play` yazın. |
+| Дуэли | Команды `!ft 1`, `!ft 2` и `!ft 3` задают число побед в серии. Если настройки не совпадают, бой идёт до первой победы. |
+| Команды | Займите зоны A и B. Бой начнётся, если составы не меняются три секунды. Число бойцов на сторонах может различаться. |
+| Боты | Ударьте по статуе нужной сложности. Повторные удары добавляют до десяти ботов. На лёгком уровне бот копирует снаряжение, на среднем получает прибавку к здоровью и навыкам, на сложном меняет оружие и тактику. |
+| Наблюдение | Между боями введите `!spec` для просмотра и `!play` для возвращения. |
 
-**Yapay zekâ antrenörü.** Kayıt özelliği açılmış bir sürüm, oyuncuların kazandığı uygun rauntlardan dört saldırı yönünün tercih sıklığını öğrenebilir. İncelenmiş geçmiş kayıtlarla yeniden eğitim yapılabilir. **Sunucuda yeni maç kaydı varsayılan olarak kapalıdır.** Tek oyunculu antrenmanlar bilgisayarınıza kaydedilir.
+**Тренер с ИИ.** Сборка с включённой записью может изучать выбор одного из четырёх направлений удара по победным раундам игроков, прошедшим отбор. Для повторного обучения подходит проверенная история боёв. **По умолчанию сервер не записывает новые раунды.** Одиночные тренировки сохраняются на вашем ПК.
 
-**Sunucu kurulumu.** `MB_SERVER_PATH` değişkenini sunucunun ana klasörüne ayarlayın ve .NET 8 ile derleyin. Oyun içi iletiler varsayılan olarak Çincedir. İngilizce için `ADIMI_MESSAGE_LANGUAGE=en` ayarını kullanın.
+**Запуск сервера.** Укажите корневой каталог выделенного сервера в `MB_SERVER_PATH` и соберите мод с помощью .NET 8. Язык подсказок по умолчанию китайский. Параметр `ADIMI_MESSAGE_LANGUAGE=en` включает английский.
 
 ```text
 dotnet build AdimiDuel_Server/AdimiDuel_Server.csproj -c Release
 ```
 
-[Sürümler](https://github.com/2142733817a-collab/Bannerlord-AI-Duel-Server/releases) · [Değişiklikler (EN)](../CHANGELOG.md) · [Yapay zekâ antrenörü (EN)](AI-COACH.md) · [Sunucu kılavuzu (ZH)](SERVER-GUIDE.zh-CN.md) · [MIT](../LICENSE)
+[Релизы](https://github.com/2142733817a-collab/Bannerlord-AI-Duel-Server/releases) · [Изменения (EN)](../CHANGELOG.md) · [Тренер с ИИ (EN)](AI-COACH.md) · [Настройка сервера (ZH)](SERVER-GUIDE.zh-CN.md) · [MIT](../LICENSE)
