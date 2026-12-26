@@ -12,15 +12,14 @@ internal sealed class AdimiToolsDuelMarkerVisibility<TPeer>
 
     public DuelMarkerBatch<TPeer> Plan(TPeer observer, IEnumerable<DuelMarkerTarget<TPeer>> targets, bool canUpdate)
     {
-        var hide = new List<TPeer>();
-        var forcedHide = new List<TPeer>();
-        var restore = new List<TPeer>();
-        var teammateRestore = new List<TPeer>();
         if (!canUpdate)
         {
-            return new(observer, hide, restore);
+            return new(observer, Array.Empty<TPeer>(), Array.Empty<TPeer>());
         }
 
+        // Only eight changes can reach this observer. Keep the first eight
+        // candidates in each priority class, even when the arena is crowded.
+        List<TPeer>? teammates = null, forced = null, nearby = null, distant = null;
         _hidden.TryGetValue(observer, out HashSet<TPeer>? hidden);
         var seen = new HashSet<TPeer>();
         foreach (DuelMarkerTarget<TPeer> target in targets)
@@ -38,7 +37,7 @@ internal sealed class AdimiToolsDuelMarkerVisibility<TPeer>
             {
                 if (wasHidden)
                 {
-                    teammateRestore.Add(target.Peer);
+                    AddCandidate(ref teammates, target.Peer);
                 }
 
                 continue;
@@ -48,7 +47,7 @@ internal sealed class AdimiToolsDuelMarkerVisibility<TPeer>
             {
                 if (!wasHidden)
                 {
-                    forcedHide.Add(target.Peer);
+                    AddCandidate(ref forced, target.Peer);
                 }
 
                 continue;
@@ -61,20 +60,63 @@ internal sealed class AdimiToolsDuelMarkerVisibility<TPeer>
 
             if (wasHidden && target.DistanceSquared <= RestoreDistance * RestoreDistance)
             {
-                restore.Add(target.Peer);
+                AddCandidate(ref nearby, target.Peer);
             }
             else if (!wasHidden && target.DistanceSquared > HideDistance * HideDistance)
             {
-                hide.Add(target.Peer);
+                AddCandidate(ref distant, target.Peer);
             }
         }
 
-        // Match rosters take priority over ordinary distance changes.
-        teammateRestore = teammateRestore.Take(MaximumChangesPerBatch).ToList();
-        forcedHide = forcedHide.Take(MaximumChangesPerBatch - teammateRestore.Count).ToList();
-        restore = teammateRestore.Concat(restore.Take(MaximumChangesPerBatch - teammateRestore.Count - forcedHide.Count)).ToList();
-        hide = forcedHide.Concat(hide.Take(MaximumChangesPerBatch - forcedHide.Count - restore.Count)).ToList();
-        return new(observer, hide, restore);
+        // Reserve slots for both roster changes before admitting distance changes.
+        int showCount = teammates?.Count ?? 0;
+        int hideCount = Math.Min(forced?.Count ?? 0, MaximumChangesPerBatch - showCount);
+        int remaining = MaximumChangesPerBatch - showCount - hideCount;
+        int restoreCount = Math.Min(nearby?.Count ?? 0, remaining);
+        return new(observer, Merge(forced, hideCount, distant, remaining - restoreCount),
+            Merge(teammates, showCount, nearby, restoreCount));
+    }
+
+    private static void AddCandidate(ref List<TPeer>? list, TPeer peer)
+    {
+        list ??= new List<TPeer>(MaximumChangesPerBatch);
+        if (list.Count < MaximumChangesPerBatch)
+        {
+            list.Add(peer);
+        }
+    }
+
+    private static IReadOnlyList<TPeer> Merge(List<TPeer>? priority, int reserved, List<TPeer>? ordinary, int available)
+    {
+        if (priority == null)
+        {
+            if (ordinary == null || available == 0)
+            {
+                return Array.Empty<TPeer>();
+            }
+
+            if (ordinary.Count > available)
+            {
+                ordinary.RemoveRange(available, ordinary.Count - available);
+            }
+
+            return ordinary;
+        }
+
+        if (priority.Count > reserved)
+        {
+            priority.RemoveRange(reserved, priority.Count - reserved);
+        }
+
+        if (ordinary != null)
+        {
+            for (int i = 0; i < available && i < ordinary.Count; i++)
+            {
+                priority.Add(ordinary[i]);
+            }
+        }
+
+        return priority;
     }
 
     // A plan changes our knowledge only once all native sends completed.
