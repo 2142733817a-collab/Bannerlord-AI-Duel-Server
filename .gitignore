@@ -5,3 +5,22 @@
 /AiOfflineTrainer/
 /AiTrainingData/
 /artifacts/
+
+# Local build output and per-user IDE settings
+[Bb]in/
+[Oo]bj/
+*.csproj.user
+
+# Player episodes, review decisions and local policy sessions
+AiTraining/
+AiTrainingData/
+AdimiDuelTraining/
+episodes.jsonl*
+episodes-incomplete-*.partial
+reviews.json
+reviews.applied.sha256
+learning-sealed-state.json
+learning-seal-intent.json
+learning-samples-*.jsonl
+learning-identities-*.txt
+learning-received-*.json
