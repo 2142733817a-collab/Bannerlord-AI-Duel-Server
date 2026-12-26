@@ -1,0 +1,65 @@
+name: Offline duel checks
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_ROLL_FORWARD: Major
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            AdimiDuel_Server
+            AdimiTools_Shared
+            AdimiDuel_Training/*.cs
+            AdimiDuel_Training/TrainingSettings.xml
+            Tests
+            Directory.Build.props
+            stylecop.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: MatchRules
+        run: dotnet run --project Tests/MatchRules/MatchRules.Tests.csproj --configuration Release
+      - name: MatchRecording (paused)
+        run: dotnet run --project Tests/MatchRecording/MatchRecording.Tests.csproj --configuration Release -- paused
+      - name: MatchRecording (enabled)
+        run: dotnet run --project Tests/MatchRecording/MatchRecording.Tests.csproj --configuration Release --no-build -- enabled
+      - name: LocalTraining
+        run: dotnet run --project Tests/LocalTraining/LocalTraining.Tests.csproj --configuration Release
+      - name: AiAttackInitiative
+        run: dotnet run --project Tests/AiAttackInitiative/AiAttackInitiative.Tests.csproj --configuration Release
+      - name: AiKickFollowup
+        run: dotnet run --project Tests/AiKickFollowup/AiKickFollowup.Tests.csproj --configuration Release
+      - name: AiEquipment
+        run: dotnet run --project Tests/AiEquipment/AiEquipment.Tests.csproj --configuration Release
+      - name: InterferenceScope
+        run: dotnet run --project Tests/InterferenceScope/InterferenceScope.Tests.csproj --configuration Release
+      - name: Spectator
+        run: dotnet run --project Tests/Spectator/Spectator.Tests.csproj --configuration Release
+      - name: MessageLanguage (zh)
+        env:
+          ADIMI_MESSAGE_LANGUAGE: zh
+        run: dotnet run --project Tests/MessageLanguage/MessageLanguage.Tests.csproj --configuration Release -- zh
+      - name: MessageLanguage (en)
+        env:
+          ADIMI_MESSAGE_LANGUAGE: en
+        run: dotnet run --project Tests/MessageLanguage/MessageLanguage.Tests.csproj --configuration Release --no-build -- en
+      - name: PortalGuidance
+        run: dotnet run --project Tests/PortalGuidance/PortalGuidance.Tests.csproj --configuration Release
+      - name: PortalGuidance (en)
+        run: dotnet run --project Tests/PortalGuidance/PortalGuidance.Tests.csproj --configuration Release --no-build -- en
+      - name: ArcheryContest
+        run: dotnet run --project Tests/ArcheryContest/ArcheryContest.Tests.csproj --configuration Release
+      - name: ArcheryIntegration
+        run: dotnet run --project Tests/ArcheryIntegration/ArcheryIntegration.Tests.csproj --configuration Release
