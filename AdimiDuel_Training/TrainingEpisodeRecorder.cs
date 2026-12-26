@@ -581,15 +581,30 @@ namespace AdimiDuel_Training
                         if (element == null || !element.HasAttribute("value")) throw new InvalidDataException("DataDirectory requires a value attribute");
                         string value = element.GetAttribute("value");
                         if (string.IsNullOrWhiteSpace(value)) throw new InvalidDataException("DataDirectory cannot be empty");
+                        // Resolve only the documented per-user prefix. Existing absolute and
+                        // module-relative paths keep their meaning, including literal '%' signs.
+                        const string prefix = "%LOCALAPPDATA%";
+                        if (value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                            && (value.Length == prefix.Length || value[prefix.Length] == '\\' || value[prefix.Length] == '/'))
+                        {
+                            string suffix = value.Substring(prefix.Length).TrimStart('\\', '/').Replace('\\', Path.DirectorySeparatorChar);
+                            if (Path.IsPathRooted(suffix)) throw new InvalidDataException("expected a relative local data path");
+                            return Path.GetFullPath(Path.Combine(LocalDataDirectory(), suffix));
+                        }
                         return Path.GetFullPath(Path.IsPathRooted(value) ? value : Path.Combine(_moduleDirectory, value));
                     }
                 }
                 catch (FileNotFoundException) { /* No config is an allowed fallback. */ }
                 catch (DirectoryNotFoundException) { /* No module config is an allowed fallback. */ }
             }
-            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            if (string.IsNullOrWhiteSpace(localAppData)) throw new InvalidOperationException("LOCALAPPDATA is unavailable");
-            return Path.GetFullPath(Path.Combine(localAppData, "AdimiDuelTraining"));
+            return Path.GetFullPath(Path.Combine(LocalDataDirectory(), "AdimiDuelTraining"));
+        }
+
+        private static string LocalDataDirectory()
+        {
+            string path = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (string.IsNullOrWhiteSpace(path)) throw new InvalidOperationException("LOCALAPPDATA is unavailable");
+            return path;
         }
 
         private string SessionDirectoryFor(string matchType)
