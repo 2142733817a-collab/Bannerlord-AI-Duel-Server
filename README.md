@@ -2,7 +2,7 @@
 
 **English**　·　[简体中文](docs/README.zh-CN.md)　·　[日本語](docs/README.ja.md)　·　[Русский](docs/README.ru.md)　·　[Türkçe](docs/README.tr.md)
 
-Fight a duel, form a team or practice against AI in **Mount & Blade II: Bannerlord**. Only the server needs the mod.
+**No client mod required.** Join with the standard **Mount & Blade II: Bannerlord** client to duel, team up or practice against AI.
 
 | Mode | How to play |
 | --- | --- |
