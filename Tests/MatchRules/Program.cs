@@ -279,3 +279,63 @@ retryRetirement.Advance(_ => AdimiToolsRetirementState.Ready, _ => attempts++,
 Check(attempts == 2, "A failed retirement request must be eligible for retry.");
 
 Console.WriteLine("PASS: 1v1/team rules, series, TK relation repair, and rider/horse retirement ordering.");
+
+// Exercise the real priority planner against the original, unbounded rules.
+// Apply only some batches to model failed sends. A plan alone cannot change state.
+static void CheckMarkerBatches()
+{
+    const int observer = -1;
+    var random = new Random(12345);
+    var planner = new AdimiToolsDuelMarkerVisibility<int>();
+    var hidden = new HashSet<int>();
+    float[] ranges = { 0f, 75f * 75f, 76f * 76f, 80f * 80f, 80f * 80f + 1f, float.NaN, -1f, float.PositiveInfinity };
+    for (int pass = 0; pass < 400; pass++)
+    {
+        var targets = new List<DuelMarkerTarget<int>>();
+        for (int i = 0; i < 180; i++)
+        {
+            int peer = random.Next(-1, 90);
+            targets.Add(new(peer, ranges[random.Next(ranges.Length)], random.Next(6) != 0,
+                random.Next(8) == 0, random.Next(4) == 0, random.Next(4) == 0));
+        }
+
+        bool enabled = pass % 13 != 0;
+        var eligible = targets.Where(t => enabled && t.Peer != observer).DistinctBy(t => t.Peer)
+            .Where(t => t.IsActive && !t.IsInDuel).ToArray();
+        var ordinary = eligible.Where(t => !t.MustShow && !t.MustHide && float.IsFinite(t.DistanceSquared)
+            && t.DistanceSquared >= 0f).ToArray();
+        var show = eligible.Where(t => t.MustShow && hidden.Contains(t.Peer)).Select(t => t.Peer).Take(8).ToList();
+        var hide = eligible.Where(t => !t.MustShow && t.MustHide && !hidden.Contains(t.Peer))
+            .Select(t => t.Peer).Take(8 - show.Count).ToList();
+        show.AddRange(ordinary.Where(t => hidden.Contains(t.Peer) && t.DistanceSquared <= 5625f)
+            .Select(t => t.Peer).Take(8 - show.Count - hide.Count));
+        hide.AddRange(ordinary.Where(t => !hidden.Contains(t.Peer) && t.DistanceSquared > 6400f)
+            .Select(t => t.Peer).Take(8 - show.Count - hide.Count));
+
+        var batch = planner.Plan(observer, targets, enabled);
+        Check(batch.Hide.SequenceEqual(hide) && batch.Restore.SequenceEqual(show), $"Marker priorities changed on pass {pass}.");
+        if (pass % 5 != 0)
+        {
+            planner.Commit(batch);
+            hidden.ExceptWith(show);
+            hidden.UnionWith(hide);
+        }
+    }
+
+    planner.ResetObserver(observer);
+    var far = Enumerable.Range(0, 1000).Select(i => new DuelMarkerTarget<int>(i, 6401f, true, false));
+    var initial = planner.Plan(observer, far, true);
+    Check(initial.Hide.SequenceEqual(Enumerable.Range(0, 8)), "Crowded batch exceeded its budget or reordered targets.");
+    planner.Commit(initial);
+    var edge = new DuelMarkerTarget<int>[]
+    {
+        new(0, 5625f, true, false), new(1, 5626f, true, false),
+        new(8, 6400f, true, false), new(9, 6401f, true, false),
+    };
+    var next = planner.Plan(observer, edge, true);
+    Check(next.Restore.SequenceEqual(new[] { 0 }) && next.Hide.SequenceEqual(new[] { 9 }), "Marker distance boundaries changed.");
+    Check(initial.Hide.SequenceEqual(Enumerable.Range(0, 8)), "A later plan mutated an earlier batch.");
+    Console.WriteLine("PASS: 400 marker comparisons, skipped commits, 1,000 targets and distance boundaries.");
+}
+
+CheckMarkerBatches();
