@@ -1,330 +1,78 @@
-Code for the Mount & Blade II: Bannerlord 'DR Duel' server which is a copy of the Mount & Blade Warband Duel system.  
-The code was not formatted / refactored etc. since it was created out of curiosity and trying around what is possible while staying Native compatible. It was not supposed to be released at all.
+# Bannerlord AI Duel Server
 
-Some small parts (messages / reflections) might be copied by krex his Admin tool or from takeo (cRPG).
+Practice against a copy of your loadout, fight a best-of-five duel, or split into teams in the same arena. This open-source server mod for **Mount & Blade II: Bannerlord** runs the combat rules on the dedicated server. Players use the native multiplayer client. A separate single-player module lets you watch or fight training bots offline.
 
-## 服务器提示语言
+[Releases](https://github.com/2142733817a-collab/Bannerlord-AI-Duel-Server/releases) · [Changelog](CHANGELOG.md) · [AI coach and match data](docs/AI-COACH.md) · [中文服主与地图手册](docs/SERVER-GUIDE.zh-CN.md) · [MIT license](LICENSE)
 
-部署者可设置服务器进程环境变量 `ADIMI_MESSAGE_LANGUAGE=en` 使用英文提示；不设置或设为 `zh` 时使用中文。服务器内的玩家共用该语言，无需安装客户端 Mod；修改配置后需重启服务器。详见[服务器提示语言设置](docs/服务器提示语言设置.md)。
+> **Recording is off in the server build.** The server can rebuild an attack-direction policy from existing, reviewed rounds. Local practice sessions save to your own PC. Neither a player dataset nor a trained model is included.
 
-## 对局数据采集
+## Your first five minutes
 
-真人单挑、多人队战及玩家对 AI 的学习数据采集已在源码中关闭，不创建新的对局采集记录；原有对战、比分与结算流程不依赖这项采集。已有训练数据不会因关闭而删除，服务器仍可从已有数据重建 AI 学习策略。环境变量 `ADIMI_RECORD_MATCHES` 不能重新启用采集；日后需要恢复时，须修改 `AdimiToolsMatchRecording.Enabled` 并重新编译部署。普通服务器聊天和错误日志属于独立功能。
+| To do this | In the arena |
+| --- | --- |
+| Fight a player | Challenge another player and wait for acceptance. Set the same first-to target before accepting a series. |
+| Pick a format | Use `!ft 1` for one round, `!ft 2` for best of three or `!ft 3` for best of five. On configured maps, hit the mode barrel to cycle through them. |
+| Train against AI | Strike a difficulty prop. Each accepted repeat hit on that difficulty adds a bot, up to ten. Bots spawn three seconds after the last accepted hit. |
+| Start a team fight | Stand in opposite A and B ready zones. Both rosters must stay unchanged for three seconds. Unequal teams are allowed. |
+| Spectate or rejoin | Type `!spec` or `!play` while free. Finish your match and let the arena reset before switching. |
+| Change culture | Hit a configured shield stack while free. Hit it again within three seconds to cycle to the next culture. |
 
-## 观战
+**Example.** For a best-of-three mirror duel, type `!ft 2` and hit the Easy prop once with your preferred equipment. For a group drill, land three separate hits at least 0.25 seconds apart before the timer expires. You face three bots in a single round. Your personal first-to setting stays at two.
 
-普通玩家在聊天框输入 `!spec`（也可用 `!spectate` 或 `!观战`）进入观战；输入 `!play`（也可用 `!return` 或 `!参战`）返回选兵和参战。该功能使用原版客户端的观战队伍和镜头，不需要客户端 Mod，也不会修改原版“选择文化”界面。玩家首次出生时会收到指令提示。
+## What changes between opponents
 
-真人决斗、多人队战或 AI 挑战已经预约或进行时不能使用指令切换，等待整场结束及必要的复活清理后再试。进入观战时角色与坐骑按原版退出角色流程移除；返回时保留当前国家，并重新打开选兵流程。镜头的自由移动和跟随范围遵循服务器原版 `SpectatorCamera` 设置，实机表现仍需验证。
-
-## 1局定胜负 / 3局2胜 / 5局3胜
-
-循环切换：给带碰撞、可被武器击中的木桶或其他物品添加一个 `adimi_duel_mode_cycle` 标签。敲击按 **1局定胜负 → 3局2胜 → 5局3胜 → 1局定胜负**轮换，默认单局，因此第一次敲击会选中3局2胜。队战检测 Box 外的木桶修改敲击者的个人设置；队战大 Box 内按活跃玩家总数判断：1～2 人时修改敲击者的个人设置，3 人及以上时只修改该场下一场多人队战设置。统计同一个大 Box 内存活且连接正常的真人玩家，不要求站进 A/B 准备区，不计 AI、坐骑或观战者。对局锁定后不能更改赛制。左下角显示选中的赛制；服务器自动挂载命中脚本，无须在编辑器里添加自定义脚本。
-
-在木桶可被命中的本体上用新标签替换旧赛制标签，光圈及其他子物体可保持原样。不要在同一物品上混用循环标签和任何固定胜制标签，混用时不改变玩家设置。原有固定标签和行为保持不变。
-
-固定选择仍可在场景中放置三个带碰撞、可被武器击中的物品，各选择一种胜制：
-
-| 新地图推荐标签 | 兼容原地图标签（替换原来的三个档位） | 个人胜制 | 聊天指令 |
-| --- | --- | --- | --- |
-| `adimi_bo1_anvil` | `adimi_ft3_anvil` | 1局定胜负，先胜 1 局 | `!ft 1` |
-| `adimi_bo3_anvil` | `adimi_ft5_anvil` | 3局2胜，先胜 2 局 | `!ft 2` |
-| `adimi_bo5_anvil` | `adimi_ft7_anvil` | 5局3胜，先胜 3 局 | `!ft 3` |
-
-原 FT3 / FT5 / FT7 三个物品按表直接换成新胜制，已有标签和 `AdimiToolsDuelFt7Anvil` 脚本类名继续识别，无须重新摆放物品。旧标签中的数字不再表示先胜数，地图里的显示文字应同步修改。新地图优先使用 `bo` 标签，物品名称不参与判断。同一物品选择多个不同胜制时禁用，同一胜制的新旧别名可共存。敲击直接选定该胜制，再次敲击仍保持该胜制；恢复单局请敲击单局物品。
-
-玩家默认1局定胜负；`!ft` / `!firstto` 参数是先胜数，仅支持 1、2、3，不再接受 4–10。真人 1v1 双方个人胜制一致时使用共同设置，不一致或设置不可用时本场按1局定胜负；接受时锁定，不改写个人设置。通过 A/B Box 开始的 1v1 也遵循此规则。1 对 1 AI 使用个人胜制，多 AI 仍是1局定胜负。多人队战使用场地的本场设置。
-
-只需要服务端代码，玩家继续使用原版客户端。`ExampleScenes/SceneObj/duel_empire_day` 和 `ExampleScenes/SceneEditData/duel_empire_day` 对应本机 2026-11-16 18:57 保存的地图，包含场景、地形、导航、植被、光照、资源引用和地形编辑数据。新地图有 16 个 `adimi_duel_mode_cycle` 木桶和 4 个 `adimi_culture_cycle` 盾牌堆，并包含射手场地 Box、机械臂风车及两处机关开关。当前版本新增 `prt_data.bin`，原项目中的旧 `flowmap.dds` 在最新地图里不存在，已从项目副本移除。本次同步没有自动部署服务器；部署时保持 `SceneObj` 和 `SceneEditData` 的相对目录结构，实际碰撞、命中和显示由游戏内验证。
-
-## 双准备区多人队战（原版客户端）
-
-每个场地放置两个准备 `VolumeBox`（A、B），以及一个覆盖整个战斗场地的 `VolumeBox`。服务器按空间自动关联：两个小 Box 的世界中心分别落在大 Box 内即可，不要求父子挂载或相同组号。两个准备区应互不重叠、都位于全场检测盒内；不同场地应分开。同一场地可以让 AI 与队战使用同一个大 Box，配置见下文。
-
-| 对象 | 标签 | 原版脚本 |
+| Standard difficulty | Opponent | What to practice |
 | --- | --- | --- |
-| A 队准备 Box | `adimi_team_side_a` | `VolumeBox` |
-| B 队准备 Box | `adimi_team_side_b` | `VolumeBox` |
-| 全场检测 Box | `adimi_team_area` | `VolumeBox` |
-| 屏障根，可有多个 | `adimi_team_barrier` | 原版 `SynchedMissionObject` |
-| 队友伤害开关（可选） | `adimi_team_tk_toggle` | 服务器自动挂载 |
+| Easy | Copies your selected troop, current equipment, maximum health and armor when you reserve the arena | Spacing against your own weapon reach |
+| Normal | Uses the same snapshot with 50 extra effective skill points and double the bot's base health | Sustaining pressure through a longer exchange |
+| Hard | Draws infantry from six cultures with reinforced armor, effective skill 330 and double template health. Each bot gets a melee loadout. | Reading unfamiliar weapons, guard changes and counterattacks |
 
-每个大 Box 范围内必须正好有一个 A 小 Box 和一个 B 小 Box；缺少、重复、没有 `VolumeBox` 脚本或尺寸无效时禁用该场地并记日志。小 Box 中心同时落在两个大 Box 内时，相关场地均禁用，避免共享准备区。旧 `adimi_team_group_N` 标签可以保留，但不参与空间归属；大 Box 上唯一可用的旧组号仅作为内部日志编号保留，其他情况自动编号。
+Infantry adjust spacing to weapon reach. A missed kick can draw a counter-kick from one assigned bot. If it connects, the bot can follow with a strike. A failed counter leaves it looking for an incoming blow. The engine resolves the animation and collision. Separate stations support shield infantry with spears, foot archers and horse archers.
 
-准备区和独立屏障只保留一个功能角色，不混用 FT、国家选择或其他交互标签；大 Box 允许下述 AI 与队战共用配置。检测盒缩放必须为正。屏障按其原点当前位置或向上 3 米后的位置关联大 Box；地下存放的屏障不需要为了检测而移到地上。屏障同时匹配多个场地时禁用相关场地。已有父子关系保留，但 A/B/场地 Box 不能挂到会升降的屏障或 AI 梯子之下。带标签屏障父根会带动子物体，不重复移动子节点。屏障保留碰撞并设为 Dynamic，保存位置为地下起点；预先挂原版 `SynchedMissionObject`，不挂服务端自定义脚本。场地、准备区和屏障关联在场景初始化时确定。
+### What the AI coach learns
 
-### AI 与队战共用同一场地
+The server can turn eligible player victories into a weighted distribution of up, down, left and right attacks. It publishes the first policy after **20 qualifying rounds** and refreshes it every **5** more. On eligible attacks, a standard Hard bot wielding a two-handed sword has a **25% chance** to consult those weights. Other combat controllers retain priority.
 
-在同一个大 `VolumeBox` 对象上同时保留：
+The [coach guide](docs/AI-COACH.md) covers capture safeguards, reviewing and excluding episodes, rebuilding the policy and running the [single-player training room](AdimiDuel_Training). The local recorder exports AI self-play and player-vs-AI sessions separately for offline experiments. The external trainer is a separate project.
 
-- `adimi_ai_area`
-- 原 AI 组号，例如 `adimi_ai_group_1`（恰好一个有效组号）
-- `adimi_team_area`
+## How the arenas work
 
-大 Box 保留原版 `VolumeBox` 脚本，不需要创建两个重叠 Box。AI 触发物、AI 出生点继续按原 AI 组号配置；A/B 小 Box 只保留各自 `adimi_team_side_a` / `adimi_team_side_b`，按空间范围关联。不需要给 A/B 添加 AI 组号或挂到大 Box 下。共用模式要求这个大 Box 对应的 AI 组已通过初始化；无效 AI 配置不会让队战绕过共用控制单独开局。
+- **One reservation per arena.** AI challenges and team fights can share a single volume, barriers and rotating ladders. Whichever mode reserves it first keeps it through the series, cleanup and boundary reset. A waiting group starts a fresh countdown when the space reopens.
+- **A stable roster.** A player entering, leaving or switching sides resets the countdown even if the headcount stays the same. Friendly fire starts off for teams. Locking the roster also locks the rules. Outsiders cannot join mid-series.
+- **Predictable scoring.** Mismatched 1v1 settings fall back to one round. Team wipes award one round to the survivors. A simultaneous team wipe replays the round without a point. Defeat every bot to win a multi-bot challenge.
+- **Room for other fights.** Duel prompts hide beyond 80 m and return at 75 m or closer. The gap prevents repeated toggles near the boundary. Each observer gets at most eight changes per update, with match-related changes first.
 
-同一场地只有一个对局占用状态。AI 首次有效触发或双方 A/B 名单首次齐备时占用场地，直到整场结束、清理及边界复位完成才释放。AI 占用期间 A/B 不累计准备时间；开放后双方重新连续准备 3 秒。队战占用期间 AI 敲击只提示场地忙碌，不生成 AI 或排队重放。系列赛小局之间继续占用；清理或边界同步失败时保留占用并重试，不能让另一种对局提前进入。运行中直接移除正在占用的场地行为时，不把一次延迟删除请求视为清理完成，场地保持关闭直到场景清空。
+Map authors can use [the example scenes](ExampleScenes) and [the detailed scene guide](docs/SERVER-GUIDE.zh-CN.md). A minimal AI station pairs a hittable `adimi_ai_trigger` prop and an `adimi_ai_spawn` marker using the same group tag, such as `adimi_ai_group_1`. Add a difficulty tag to the prop and provide walkable navigation near the marker. Team arenas use `adimi_team_area`, `adimi_team_side_a` and `adimi_team_side_b` on native `VolumeBox` objects.
 
-共用场地会直接沿用 AI 组已配置的升降屏障和旋转梯子，队战无需给它们补 `adimi_team_barrier`。大 Box 内额外的独立队战屏障也会加入共用边界，AI 和队战都控制这些边界。已经同时带有两套声明的同一 AI 移动层级不再创建第二个控制器；跨场地、跨 AI 组或不明确的移动层级仍按错误配置处理。空闲的另一种玩法不会清理本场角色或改变屏障。
+## Build and host
 
-多人队战通过左下角管理员消息提示人数、赛制、倒计时和比分，不显示顶部横幅，也没有接入原版左上角的两人对局小面板。开局 3/2/1 秒倒计时每次变化会定向请求提示音，同一倒计时数值不重复播放；局间双方准备完毕的 3 秒提示也请求一次声音，稳定名单、比分和其他普通状态消息静默。上述共用逻辑仅经过离线检查，真实地图、碰撞、梯子和联网效果需要游戏内验收。
+This repository ships source and example scenes. Bring a matching Bannerlord Dedicated Server installation and a .NET 8 SDK. Set `MB_SERVER_PATH` to the server root. From the repository root, build just the server module.
 
-支持光球的战斗中，蓝色队友光球和红色敌人光球在同步时均缩小到场景模型尺寸的 15%；具体视觉大小取决于地图使用的网格。队战和合作 AI 的参战者阵亡后，观战时仍能看到本场存活队友的蓝色光球，局间等待和复活后继续显示，整场结束时清除；退出、换队或断线也会结束该玩家的显示。蓝球不再按 35 米距离隐藏，实际数量受地图光球槽位限制。观战自由镜头的位置不由原版客户端同步给服务器，平面光球的朝向及远距离辨识度仍需实机检查。
+```powershell
+$env:MB_SERVER_PATH = 'D:\BannerlordServer'
+dotnet build AdimiDuel_Server/AdimiDuel_Server.csproj -c Release
+```
 
-双方各有至少一位符合条件的自由玩家即可，人数不用相等，1v5、3v2 都允许。双方分别站在 A/B 准备 Box 内后开始 **3 秒倒计时**；完整名单须连续稳定满 3 秒，期间有人进入、退出、换边、死亡、断线或换了角色就重新计时，人数相同但换人也一样。一侧无人则等待，不清场、不移动屏障。
+1. The default reference folder is `bin/Win64_Shipping_Server`. For Linux server references add `-p:BannerlordReferencePlatform=Linux64_Shipping_Server`. A normal build leaves your installation untouched.
+2. With the server stopped, copy [SubModule.xml](AdimiDuel_Server/SubModule.xml) to `Modules/AdimiDuel_Server/` and place `AdimiDuel_Server.dll` under its `bin/<server-platform>/` directory. The build also supports explicit deployment with `-p:DeployToBannerlordServer=True`. The module ID stays `AdimiDuelServer`.
+3. Enable the server module and use the Duel game mode. Use matching scene data where required. The example map and any local edits need their own multiplayer collision, navigation and synchronization checks.
+4. Set `ADIMI_MESSAGE_LANGUAGE=en` before starting the process for English notices. The default is Chinese. All players on that server share the setting. [Language options](docs/服务器提示语言设置.md)
 
-倒计时结束后锁定名单，先检查所有无关人员的区域外落点；有人属于其他对局，或缺少合适落点时取消开局，不把其他对局玩家强制搬走。检查通过后清理场内无关玩家、散落装备、尸体和无人马，补满参战玩家及其当前坐骑状态，再让屏障沿世界 Z 上升 **3 米／1.5 秒**。所有屏障成功到位后才开启两队敌对关系；没有配置屏障的组在准备完成后的下一次任务更新开战。屏障故障会取消本组并复位，失败未处理完时保留占用，其他组继续工作。
+The optional [single-player module](AdimiDuel_Training) targets .NET Framework 4.7.2 and uses the game client assemblies. Server players do not need to install it.
 
-已在进行的普通 1v1 进入共享场地时，也必须由两名决斗者分别在 A/B 准备 Box 连续停留 3 秒，才会升起该场地屏障；任一人离开、换边、换角色或场地被占用时重新计时。普通 1v1 的共享场地没有有效的 A/B 准备 Box 时不自动升起屏障，不改变该场已开始的决斗。
+## Test a change
 
-开局清除上一场个人对局遗留的一次性武器恢复记录，保留当前手持装备，避免本场阵亡后的新生命带入旧对局武器。一边超过 1 人的多人队战默认1局定胜负、队友伤害关闭；准备时大 Box 内有 3 名或以上玩家，敲击循环赛制物品可切换本场赛制，队友伤害开关单独切换 TK。名单锁定后触发会提示对局正在进行，不能改变本场设置。整场结束、取消，或等待的玩家全部离开场地后恢复默认；不同场地互不影响。双方各 1 人时使用双方个人胜制，设置不一致或不可用则提示并按1局定胜负；不会改写个人设置。
+The [manual checks](.github/workflows/server-checks.yml) exercise the standalone test projects without the game. Run the main rule and recording suites locally with the .NET 8 SDK.
 
-队战以小局计分，一方全员出局时另一方得 1 分，先达到本场目标胜场的队伍赢得整场。双方同时全员阵亡，小局平局不加分，保持原胜制重打该小局，直到分出胜负。多人队战每小局结束后，包括决定胜负的最后一局，双方所有可继续参战者都回到各自准备 Box 内的有效空位，按锁定名单时的角色与装备快照重生并补满状态；最终局先公布胜负，复位完毕再结束整场。开局骑乘的坐骑，或原出生装备中的坐骑，会一并恢复；旧骑手和无主旧马先退出，其他活人骑走的马不会被强制删除。应有坐骑未出现时会重试，不能在缺马状态下宣布准备完成。局间保持屏障升起、暂停敌对，双方准备好后倒计时 3 秒再开战。30 秒仍无法完成局间准备则取消整场；最终局复位超时保留已公布的胜负并结束对局。Box 1v1 保持原规则：局间存活者保留原角色和位置，阵亡者在本队准备区复活。
+```text
+dotnet run --project Tests/MatchRules/MatchRules.Tests.csproj -c Release
+dotnet run --project Tests/MatchRecording/MatchRecording.Tests.csproj -c Release -- paused
+dotnet run --project Tests/MatchRecording/MatchRecording.Tests.csproj -c Release -- enabled
+dotnet run --project Tests/LocalTraining/LocalTraining.Tests.csproj -c Release
+```
 
-断线、换队或越过全场检测盒边界的玩家退出整场，不能靠复活或换角色回场；一侧已无可继续玩家时提前结束整场。原名单之外的人不能加入进行中的系列。默认禁止队友互相伤害，赛前开启 TK 后同队可互相伤害；旁观者和不同场次之间禁止互相伤害。真实武器、盾牌、远程与坐骑表现仍需游戏验证。队战准备及局间会将场内无关自由玩家移到区域外出生点；交战过程中不按距离单独驱离旁观者。
+Both recording runs must reject new records. The `enabled` case checks that the old environment switch cannot bypass the source setting. Before live deployment, verify challenge props, team barriers, respawns and spectator visibility with connected clients.
 
-队战进行时每 0.5 秒核对本场两队的原版敌对关系；发现与本场 TK 设置不一致时重新设置并记录服务器日志。排查队友卡刀可在服务端进程设置 `ADIMI_TEAM_TK_DIAGNOSTICS=1` 后重启：每场最多记录 24 次开启 TK 的同队近战碰撞，日志以 `Team TK hit:` 开头，包含原版碰撞是否取消、敌友关系、伤害和服务器近战友伤比例。没有进入服务器碰撞回调的挥空或客户端拦截不会产生此日志，仍需配合实机观察。
+## Credits and license
 
-正常结束解除敌对、恢复玩家及存活坐骑的原队伍，并补满存活玩家当前状态；多人队战正常完成时，角色已在上一步复位至各自准备区。1 秒后屏障开始下降，3 秒后执行区域清理，并继续 1 秒处理延迟掉落物。清理及屏障复位成功后释放名单，仍然阵亡者恢复普通出生流程。需要普通出生的已阵亡步兵/重步兵沿用锁定开局时的完整装备、修饰和国家旗帜快照，破盾也恢复满耐久；装备经过原版预览、正式出生和 SpawnEnd 后恢复，成功后一次消费。取消、退出、断线或换队不套用这份完成恢复记录，射手和骑兵普通出生保持原有规则。清场/结束任务立即恢复屏障原始局部变换，不读已经被原生删除的旧角色。清理失败会重试，成功的补状态不会重复执行；故障组在完成清理后禁用至场景重载。
-
-准备名单、倒计时、战斗及清理期间，参战玩家不能进入普通决斗、AI 挑战、国家切换或传送；旧的未接受邀请在加入准备名单后取消。地图需要保留位于所有战斗/AI 检测盒外的普通 `spawnpoint`，并正确设置 `exclude_mounted` / `exclude_footmen`。玩家无需客户端 Mod，通知与对战均走原版接口；地图摆放、碰撞、网络及实机验收由用户完成。
-
-## 机械臂机关与多人射箭比赛
-
-机械臂和风车作为独立机关使用，玩家可近战或远程击中同一个物品，在 3 秒抬起和 3 秒放下之间切换。风车以原版 500 转速对应的速度由服务端驱动和同步，使用贴合六片扇叶的原版碰撞体；独立载体避免继承机械臂的不等比缩放。地图配置与部署细节见[机械臂机关说明](docs/机械臂机关.md)。
-
-多人射箭比赛代码保留供后续使用，但默认构建不注册比赛或分数行为；相关设计见[多人射箭比赛地图配置](docs/多人射箭比赛.md)。机关和射箭功能尚未完成多人游戏实测。
-
-## 复活与区域引导（原版客户端）
-
-实际玩家每次复活后，按新角色的兵种显示对应方向和操作提示：射手前往北方、骑兵前往南方、步兵及其他默认兵种使用中心区域。骑射按骑兵处理，与出生点分类一致；按实际复活角色判断，不因尚未生效的选兵菜单或临时换武器改变提示。
-
-地图中下列提示 Box 需要挂原版 `VolumeBox` 脚本；只有 `volume_box` 网格和标签不能执行范围检测：
-
-| 提示区域 | 原有标签 |
-| --- | --- |
-| 射手区 | `Sagittarius_Tip` |
-| 骑兵区 | `Horse_Cavalry_Alert` |
-| 射手场地 | `adimi_archery_area` |
-
-所有兵种均可进入对应 Box 阅读方向提示，离开后待冷却结束再次进入会重新提示；站在区域内不会持续刷屏。重叠同类提示 Box 按同一提示区域处理。任意带 `adimi_ai_area` 或 `adimi_team_area` 的大 Box 会显示 AI 数量和难度、多人准备区、武器旁木桶切换1局定胜负/3局2胜/5局3胜及多人赛制一致性规则；共用大 Box 的双标签不会发送两遍。同一角色的出生提示与同类区域提示同时发生时合并；死亡、换角色、断线或场景清空会丢弃旧的待发提示。
-
-进入带 `adimi_archery_area` 的射手场地 Box 时，仅向该玩家发送管理员提示：“射手场地正在完善中，敬请期待！”原版客户端会在屏幕上方显示横幅，并在左下角显示紫色管理员文字和提示音。每位玩家单独计算 5 分钟冷却，重生不会重置冷却；冷却结束后离开并重新进入可再次看到提示。此提示独立于默认关闭的射箭比赛。
-
-其他规则定向发送给该玩家，使用原版普通聊天消息，按现有文本宽度和真实换行显示在左下角。每个 `【标题】` 使用原版 `HeadshotTitle.Text` 亮紫红样式，正文保留白色，不加入管理员前缀或顶部公告，不按阅读时长排队。每位玩家在本场景首次选兵实际复活，以及新进入场地触发玩法规则时，请求一次独立定向提示音；射手场提示与这些提示同次发生时共用管理员提示音。同次检测最多一声。后续普通复活和射手/骑兵方向 Box 重入静默。原版当前聊天样式不支持服务端指定多套标题/浅色正文或取消阴影，这些需要客户端界面资源，本轮未加入。真实颜色、音量和声音表现留给实机验收。
-
-AI 挥砍预约和增加人数提示使用普通左下角聊天：`【生成AI】3秒后生成X名…`，不带 `[Admin]`；标题连同括号、实际生成数量 X 使用上述紫色样式，其余正文白色。持矛模式中的 `继续挥砍可增加人数（最多10）` 整段也为紫色。每次有效命中更新当前数量并保留独立定向声音，不进入顶部 QuickInformation 横幅队列。其他 AI 状态保留原管理员消息通道；玩家整场获胜时不再发送“AI 系列结束/你获胜”通知或对应提示音，原比分、奖励、回血和延迟清理仍照常执行，失败和取消提示保留。文字发送成功后才请求音效；没有有效存活角色时仍发文字、跳过声音。原版服务端协议不能撤回已经进入客户端队列的旧横幅。原生小对局信息面板沿用原流程。
-
-## 物品标签切换国家（原版客户端）
-
-循环切换：在可命中的物品本体上添加一个 `adimi_culture_cycle`。当前地图四个 `prop_merchantweapons_shield_c` 盾牌堆已添加此标签，原预制体已有碰撞，无需拆分盾牌。每敲一次，从该玩家当前待选国家继续轮换；没有待选项时从实际国家继续。顺序为帝国 → 瓦兰迪亚 → 斯特吉亚 → 巴旦尼亚 → 库赛特 → 阿塞莱 → 帝国，跳过未加载国家。左下角管理员消息预告 `3 秒后切换至…` 并请求声音；连敲刷新选择和 3 秒计时，不提前切换。不同盾牌堆共用该玩家的待选状态，不同玩家互不影响。
-
-固定选择：在自己的地图里放置有武器命中碰撞、不会被打坏的独立物品，例如雕像、铁砧或旗杆；给每个物品添加下表中的**一个**标签。循环标签与固定国家标签不混用。实体名称和外观不决定国家，可以自行摆放国家旗帜作为可视提示。
-
-| 国家 | 物品标签 |
-| --- | --- |
-| 帝国 | `adimi_culture_empire` |
-| 瓦兰迪亚 | `adimi_culture_vlandia` |
-| 斯特吉亚 | `adimi_culture_sturgia` |
-| 巴旦尼亚 | `adimi_culture_battania` |
-| 库赛特 | `adimi_culture_khuzait` |
-| 阿塞莱 | `adimi_culture_aserai` |
-
-玩家靠近敲击物品后先收到提示，**3 秒后**服务端才让原版客户端关闭旧预览、同步国家并重新生成选兵预览。等待期间再次敲击，以最后一次选择为准，重新计时 3 秒；敲击同一国家也会重新计时。倒计时期间不会提前清理武器、修改国家或移除角色；不另加切换后的 3 秒冷却，原版 perk 信息未同步完成前仍不能再次选择。下方列表使用该国完整多人兵种、perk 和装备，选好后按界面提示重生；选择当前国家也能重新进入选兵。实际应用时会移除当前玩家和坐骑，使用新兵种的初始装备，不保留武器架或上一场真人决斗的武器恢复记录。
-
-仅自由区玩家可切换；自己发出的未答真人邀请、准备/交战/结算/FT 重赛、AI 预约/训练/结束清理及待完成的 AI 复活都会阻止切换。等待期间每次任务更新重新检查：进入真人、AI 或多人队战、死亡、断线、换队、换角色或选装未就绪会取消待切换；即使后来恢复空闲，也不会自动重放旧选择。收到的未接受邀请在成功应用切换时取消，原版客户端旧提示按原有期限消失。远处射击和 AI 命中不触发。任务重置会丢弃待切换，静态标签观察器在重置完成后重新绑定。
-
-每个实体只放一个国家标签，不与 AI、FT 铁砧、武器架、传送门等交互标签混用。不要在地图里挂服务端自定义脚本；服务器自动添加命中观察器，不需要增加客户端 DLL 或同步对象 ID。标签必须在实际被武器命中的有碰撞实体上；仅有无碰撞的飘动旗布不保证能命中，必要时给下面的旗杆/基座加标签。未知国家或冲突标签会跳过并记录日志。代码从已加载且有多人兵种的国家中解析 ID，本机原版数据为上表六国、每国 7 个多人兵种；不包括单人战役兵种。
-
-此功能不在选兵页顶部增加新按钮。地图由用户摆放和保存；需要更新后的服务端代码及含标签的地图才会生效，实际命中、界面刷新与重生效果仍需游戏验收。
-
-王国徽记不会因国家标签而自动绘制。按用户当前决定，`prop_merchantweapons_shield_c` 组合盾牌架保持原样，不做按材质随机贴国徽，也不替换成重新布置的独立盾牌展示架。
-
-## 武器架与弹药
-
-武器架生成物品时使用原版 `MissionWeapon` 默认构造数量，箭、弩矢及投掷物使用各自定义的满堆数量，盾牌保留完整耐久。箭和弩矢使用 `WithHolster` 显示箭袋/弩矢袋，其余武器保留原先 `WithoutHolster` 展示。
-
-原版拾取已经选好弹药槽或完成同类合并，武器架回调不再把箭/弩矢重装到当前持弓槽，也不主动换持；只补回桌上物品。普通武器与盾牌继续使用原有可见性重建流程，盾牌仍使用玩家国家纹章。实际箭袋外观、拾取与网络同步需实机验收。
-
-## 传送门标签 1–20
-
-现有服务器代码按 `teleport_door_` 前缀查找路线标签，再按完整标签匹配落点，没有将编号限制为 1–4。因此 `teleport_door_1` 至 `teleport_door_20` 均可沿用现有逻辑；1–4 只是示例地图使用的编号，并非代码上限。
-
-以第 20 条路线为例：
-
-| 对象 | 必须设置的标签 |
-| --- | --- |
-| 传送门 | `teleport_door`、`teleport_door_20` |
-| 独立落点箭头 | `teleport_target`、`teleport_door_20` |
-
-新增编号可使用 `teleport_door_5`、`teleport_door_6`、`teleport_door_7`、`teleport_door_8`、`teleport_door_9`、`teleport_door_10`、`teleport_door_11`、`teleport_door_12`、`teleport_door_13`、`teleport_door_14`、`teleport_door_15`、`teleport_door_16`、`teleport_door_17`、`teleport_door_18`、`teleport_door_19`、`teleport_door_20`。
-
-复制现有可交互门及独立落点后，替换各自原有的编号标签，每个实体只保留一个路线标签。每条路线保留一个有效落点；同号门传送到同号箭头，实体名称不参与配对。落点箭头须保持独立，不能同时带 `teleport_door` 标签。双向通道需要两条路线，例如门 19 指向箭头 19、门 20 指向箭头 20，将两个箭头分别放到对面的出口处。
-
-服务端保留场景里的原版 `CastleGate`、`StandingPoint` 和对象编号，在原版 F 交互验证成功后传送，不再删除并替换这些脚本。缺少、重复或混用路线标签会写入启动日志，使用配置错误的路线会显示中文提示。可交互城门应使用均匀缩放（X/Y/Z 相同，建议 1/1/1）；原版不支持物理对象的非均匀缩放聚焦。骑乘时原版站位交互不可用，须先下马。
-
-真人决斗、组队对战或 AI 挑战的参战者在对局期间不能使用传送门；组队对战准备期间也沿用现有禁止传送规则。其他玩家身处正在交战的 `adimi_ai_area` / `adimi_team_area` / `adimi_archery_area` Box 时同样不能传送，Box 决斗各小局之间仍保持限制。只有本人所在的交战 Box 才会限制传送，其他空闲场地和普通区域保持可用；对局结束后解除限制。当前规则检查传送前玩家所在位置，不限制门的目标落点。
-
-传送门上的原版 `DestructableComponent` 会处理攻击伤害。要防止当前场景中的传送门被打坏，可只删除门根实体的这一组件，保留 `CastleGate`、子实体 `StandingPoint`、标签和门模型。`tools/Remove-PortalDestructibility.ps1` 可生成经过校验的独立场景副本，只删除带 `teleport_door` 标签的门上的该组件，不覆盖输入；需要时把修改后的同一场景版本同步到服务器与客户端。门交互和攻击效果仍需多人实测。
-
-`is_section`、`section_a` / `section_b` 与传送编号无关，应根据地图出生区域配置。新增编号的匹配规则已经过源码检查，实际交互、落点朝向和传送效果仍需在服务器中验证。
-
-## 按兵种设置出生点
-
-在场景里复制原有出生点箭头，保留 `spawnpoint` 标签，再给每个点添加以下一个兵种标签：
-
-| 标签 | 选兵类别 |
-| --- | --- |
-| `spawn_troop_1` | 步兵、重步兵 |
-| `spawn_troop_2` | 弓箭手、弩手 |
-| `spawn_troop_3` | 骑兵、骑射、轻骑兵、重骑兵 |
-
-同一类别可以放多个点，服务器使用原生出生点评分选择位置。一个点同时有多个兵种标签时，不作为专属点使用；某类别没有有效专属点时，保留原来的分区逻辑：有死亡记录时取原有最近分区出生点，普通入场回到 A 区。仍遵循 `exclude_mounted` / `exclude_footmen`。分类依据是选中的角色类别，不依赖当前手中武器。
-
-正常入场、普通死亡及系列结束后的复活走分类出生点。FT 系列进行中的死亡仍优先使用原有决斗原位复活逻辑。没有改动地图；需要在自己的场景里放置并保存这些标签。
-
-出生位置按所选兵种分类，角色装备保留原版选兵与技能选项的结果，包括头盔、坐骑和远程武器。出生点评分及分区回退根据最终装备是否带马，遵循 `exclude_mounted` / `exclude_footmen`；选兵界面继续使用原版。正式出生、重生和简单／一般 AI 复制的衣服颜色与盾牌旗帜取自玩家选择的国家，不随决斗场队伍配色随机改变；武器架拾取的盾牌也使用该国家旗帜。困难 AI 使用其随机抽中的国家。
-
-## 原版客户端的距离决斗提示
-
-服务器默认每 0.5 秒检查一次距离：超过 80 米隐藏头顶决斗提示，靠近到 75 米以内恢复。75–80 米之间保持上次状态，减少边界反复切换。每次每名观察者最多处理 8 个变化，优先恢复靠近的目标；距离未变化到需要切换时不重复发消息。
-
-玩家不需要安装客户端 Mod。服务器只向对应观察者发送原版消息，使用临时个人对局状态的覆盖与结束来保留目标隐藏缓存，不新增虚假进行中对局行，不改变真实 Team、生命值或位置。每条消息使用独立可靠事件；不能保证原版客户端把整组消息在同一帧显示完毕。
-
-正在准备、进行 FT 系列或有待处理挑战的观察者暂停更新；真实对局中的目标不会因靠近而恢复提示。真实系列结束后重新计算其提示状态；重连和断线会清理对应观察关系。发送异常时停止新的距离更新，并在观察者空闲后尝试恢复原版提示，失败会记入服务器日志并等待下次清理。
-
-AI 预约和训练不属于原版真人决斗消息流程，单独接入隐藏策略：AI 挑战者作为目标时，对其他观察者隐藏头顶决斗信息；作为观察者时，也隐藏周围玩家的可挑战信息。倒计时和 FT 局间保持隐藏，结束后附近目标恢复、远处目标仍按距离隐藏。隐藏机制本身不新增对局条目；实际 AI 挑战另外使用下述独立显示记录。
-
-当前实现保守接受 `area_flag_1` 到 `area_flag_5`（使用编号 0–4）；没有这些有效场地编号时功能自动停用。这不是协议上限：原版该字段为 4 位，可编码 0–15。这里的场地编号与传送门编号 1–20 是不同用途。
-
-设置服务器进程环境变量 `ADIMI_DUEL_DISTANCE_MARKERS=0` 可在下次载入场景时关闭此功能。当前代码验证不包含游戏运行；消息分帧时是否闪出个人面板、多人场景下开销及完整联机效果仍需实际客户端验收。
-
-## 攻击触发的 AI 训练
-
-每组最少放两个独立对象，各自添加一个角色标签和相同的分组标签。例如第 1 组：
-
-| 对象 | 角色标签 | 分组标签 | 是否必需 |
-| --- | --- | --- | --- |
-| 可被武器击中的触发物 | `adimi_ai_trigger`，另加下述难度标签 | `adimi_ai_group_1` | 任一难度至少一个 |
-| AI 出生位置标记 | `adimi_ai_spawn` | `adimi_ai_group_1` | 必需 |
-| 预埋在地下的障碍物 | `adimi_ai_barrier` | `adimi_ai_group_1` | 可选 |
-| 平时可用、挑战期间旋转放倒的梯子 | `adimi_ai_ladder` | `adimi_ai_group_1` | 可选，可替代该入口的木板障碍 |
-| 挂原版 `VolumeBox` 的区域对象 | `adimi_ai_area` | `adimi_ai_group_1` | 可选 |
-
-**没有障碍标签就不做木板上升；没有梯子标签就不做梯子收起；没有区域对象就不按区域开局清场，也不执行盒子越界判负。** 战斗者全部位于 Box 外时仍执行距离警告与遣返。没有上升障碍和区域对象时，使用下述 5 秒导航网格判负规则；单独配置收梯子不会关闭这条保护。三个可选角色互不依赖，可以只收梯子而不放木板或空气墙。第 2 组统一改为 `adimi_ai_group_2`，之后使用规范的正整数编号。同组每档触发物、AI 出生标记和区域对象各最多一个，障碍和梯子可以有多个；不可在一个对象上混用触发/出生/障碍/梯子/区域角色、多个难度选择标签或多个分组标签。缺少必需角色、同档触发/生成/区域重复或已标记的可选组件配置错误会在日志中说明并停用该组，其余组不受影响。
-
-**三座雕像各自保留原角色和组号，只额外添加一个难度标签：**
-
-| 难度 | 额外标签 | AI 模板和加强规则 |
-| --- | --- | --- |
-| 简单 | `adimi_ai_trigger_1` | 首次敲击时复制玩家当前兵种、装备、生命上限与护甲 |
-| 一般 | `adimi_ai_trigger_2` | 简单模板，有效熟练度 +50，AI 生命上限 ×2 |
-| 困难 | `adimi_ai_trigger_3` | 每场从六个原版国家随机选择固定步兵模板，每名 AI 独立抽取四种近战配装；有效熟练度 330，模板生命上限 ×2，护甲按下面规则加强，并增强战斗决策 |
-
-同组可放任意一档或三档各一座，共用 AI 出生点、障碍和 Box。旧的 `adimi_ai_trigger` 单独使用仍为简单；旧 `adimi_ai_trigger_enhanced` 对应一般。明确的 `_1`／`_2`／`_3` 优先于旧别名，不能在同一雕像保留两个编号标签。
-
-困难模式不跟随触发者阵营或装备变化。瓦兰迪亚、帝国、库赛特、斯特吉亚、巴旦尼亚选择各自原版重步兵及加强护甲 perk；原版阿塞莱没有重步兵条目，使用宫廷卫士和“战场魔神”攻击 perk（步行速度伤害加成 +40%、对盾伤害 +25%，沿用原版条件）。每名 AI 各自独立抽取：双手大锤、双手巨剑、单手剑加盾、单手锤加盾，各占 25%；双手大锤再等概率选巴旦尼亚或斯特吉亚款。剑和单手锤使用所抽国家的原版武器，盾从该国原版多人兵种及 Duel perk 可用盾牌中选耐久最高的，耐久相同时依次比较防护和长度。最终配装在 perk 和皮肤变体之后应用，不带额外投掷武器或马。在所选原版 perk 生效后的每部位护甲上，原值严格大于 50 时加 15，否则加 30；国家衣服颜色取抽中的国家。模板、各名 AI 的抽取结果与加强数值在本次预约时固定，整场 FT 不重新抽取、不读取玩家后来换的装备。
-
-训练系统生成的所有 AI 均提高主动进攻、招架后反击与远程射击积极性的决策参数；困难 AI 额外提高格挡与应对敌方防御的决策参数。普通和持矛训练区的步行近战 AI 可在玩家踢空后择机反踢：反踢确实命中参战对手时尝试接一刀，踢空或被挡住后短暂观察来刀方向并尝试防守。具体动作和碰撞仍由游戏处理，效果需进服验证。武器切换等刷新属性后会重新应用；三档使用独立的服务端 Agent origin 和模型，不修改共享兵种或玩家技能表。一般与困难的熟练度应用于远程动作/装填、射击误差、AI 决策和骑术公式；近战动作速度保留兵种原值。模板原始技能和模型之外的 Athletics 动画步幅不改写。生命翻倍只计算一次，不影响玩家或坐骑生命上限。
-
-首次有效敲击固定本次难度。预约倒计时中继续敲击同档触发物增加 AI 数量；敲另一档不会增加数量或延长倒计时，须等本次挑战结束再切换。普通三档共享同组预约；下述持矛模式使用独立分组与出生点。FT 替换与局间回血复用已固定的模板，不会逐局累乘。
-
-**骑兵对抗持矛步兵的独立模式：** 使用专用分组 `adimi_ai_spear_group_N`，不再使用 `adimi_ai_group_N`。例如第 1 个独立矛兵区配置如下：
-
-| 独立物件 | 角色标签 | 分组标签 |
-| --- | --- | --- |
-| 可挥砍触发物 | `adimi_ai_trigger_spear` | `adimi_ai_spear_group_1` |
-| 矛兵专用出生点 | `adimi_ai_spear_spawn` | `adimi_ai_spear_group_1` |
-
-每个矛兵组只放一个触发物和一个专用出生点。两者使用相同正整数组号，不挂旧的 `adimi_ai_group_N`、`adimi_ai_spawn` 或普通难度标签。`adimi_ai_spear_group_7` 与现有 `adimi_ai_group_7` 即使编号相同也完全独立，不共用出生点、预约或对局显示记录；不同玩家可同时使用。单个玩家仍不能同时参加两场对局。玩家可以骑马，AI 保持徒步；没有新增“必须骑马才能触发”的限制。
-
-每场挑战首次有效敲击时从六国等概率随机一个国家，后续有效敲击只增加同国人数；整场 FT 的替补仍用该配置，结束后下一场重新随机。敲几次生成几名，沿用 0.25 秒防重复、最多 10 人、最后一次有效敲击后 3 秒生成。AI 全部徒步，采用原版兵种的普通技能、生命和护甲，不叠加一般或困难加成。
-
-六国都只使用带盾步兵，不再抽取瓦兰迪亚双手斧枪兵。每名 AI 有 50% 概率保留矛，50% 概率去掉矛和投矛，但始终保留盾牌及近战副武器；各人的结果在整场 FT 中保持不变。
-
-| 国家 | 持矛时的配置 |
-| --- | --- |
-| 瓦兰迪亚、帝国 | 各自原版重步兵，长矛、本国盾和原版副剑 |
-| 斯特吉亚、巴旦尼亚 | 各自原版重步兵，本国长矛与盾，分别配原版副斧和副剑 |
-| 库塞特 | 原版重步兵投矛配置，保留盾和副刀；原版投矛槽为 1 支 |
-| 阿塞莱 | 原版散兵应用“盾与矛”装备 perk，保留标枪和剑，获得矛与椭圆盾 |
-
-**独立矛兵对局不配置 Box、障碍或梯子。** 不执行 Box 越界判定或开局区域清场；战斗者均在 Box 外时仍启用距离警告和遣返，结束后回收本组 AI 并释放预约。出生点附近需要有效导航网格；玩家连续脱离有效地面 AI 导航网格 5 秒，整场自动判负，返回有效网格则清零计时。骑乘时检查活马脚下位置，避免骑手鞍座高度造成误判；步行时检查玩家位置。出生倒计时与等待败者复活期间不累计，FT 小局结束但存活玩家仍在场时继续检查。只应用上述装备 perk 的装备替换，不额外接入其反应式战斗效果。六国任一所需原版配置缺失时，本次预约失败并提示，不会带着部分目录开赛。
-
-**独立顶级射手与骑射模式：** 各自使用一个可击中的触发物和一个专用出生标记，不与普通训练区或矛兵区共用标签、出生点、预约或对局显示。
-
-| 模式 | 触发物标签 | 出生点标签 | 两者共同的分组标签 |
-| --- | --- | --- | --- |
-| 只生成顶级步行射手 | `adimi_ai_trigger_archer` | `adimi_ai_archer_spawn` | `adimi_ai_archer_group_N` |
-| 只生成骑射 | `adimi_ai_trigger_horse_archer` | `adimi_ai_horse_archer_spawn` | `adimi_ai_horse_archer_group_N` |
-
-N 为正整数，同一模式的触发物和出生点使用相同 N。不同模式即使 N 相同也互不配对。两种新模式均不配置 Box、障碍或梯子，沿用无 Box 的地面导航连续脱离 5 秒判整场失败规则，不执行开局区域清场；战斗者均在 Box 外时启用距离警告和遣返。步射附近需留出 1.6 米站位，骑射附近需留出 3 米站位。玩家可以选择任意兵种触发；生成的 AI 类型固定。
-
-每次新对局只随机一个国家，继续挥砍只增加该国人数；FT 替补继续使用同一角色和装备，下一场重新随机。最后一次有效挥砍后 3 秒生成，最多 10 人，0.25 秒防重复，普通数值。召唤提示沿用紫色标题、人数及增加人数说明，玩家整场获胜保持静默，比分和奖励照常结算。
-
-| 国家 | 顶级联机步行射手 |
-| --- | --- |
-| 瓦兰迪亚 | 狙击弩手（弩与原版 25 支弩矢） |
-| 帝国 | 禁卫射手（原版弓与 35 支箭） |
-| 库塞特 | 可汗卫士（原版弓与 35 支箭） |
-| 阿塞莱 | 老兵（原版弓与 35 支箭） |
-| 斯特吉亚 | 猎手（本国唯一联机射手，原版弓与 35 支箭） |
-| 巴旦尼亚 | 费奥纳勇士（原版长弓与 35 支箭） |
-
-巴旦尼亚步射档案按用户选择，将弓、双手有效熟练度分别设为 220，其余技能、生命、护甲与武器弹药保持原值。使用该 AI 独立的技能 Origin 和模型覆盖，不修改共享兵种，也不影响玩家、其他国家或骑射。FT 替补保留同一数值。外观等待用户选定联机皮肤后另行应用，目前保留原联机衣甲。
-
-骑射只从库塞特弓骑兵、阿塞莱马穆鲁克二选一。马穆鲁克使用原版“皇家弓箭手”装备 perk，将长矛替换为箭袋并增加短弓；两国保留原版马匹、马具、32 支箭和副武器，不套用玩家坐骑的创建标识。只应用该 perk 的装备替换，不额外接入移动射击误差等反应式效果。步射保留本国原版副武器并移除马和马具；不擅自增加武器/护甲 perk 或困难强度。任一所需原版配置缺失时整次预约失败，不在不完整目录中抽样。
-
-触发物需要可被武器打击的实体碰撞。服务器自动挂载命中观察器，地图内不需要挂本 Mod 的自定义脚本，也不需要玩家安装客户端 DLL。不要同时保留 FT 铁砧、传送门标签；推荐普通非破坏性物品，避免子实体脚本抢占命中。AI 标记使用独立箭头/空实体，不能带普通玩家出生用的 `spawnpoint` 标签；标记附近需要可行走的 AI 导航网格和足够站位。
-
-敲击一次预约本组并提示 3 秒后生成 1 个 AI；同一玩家继续有效敲击时增加数量，并从最后一次有效敲击重新倒计时 3 秒。0.25 秒内重复命中按一次处理，每次最多 10 个 AI。简单、一般使用首次敲击时玩家的装备快照和相同角色，包含武器架取得的武器与当前坐骑；不套用 21 套自定义配装，避免覆盖玩家装备，也不是完整复制所有玩家特长效果。困难使用上表固定模板。AI 拥有独立装备，只与触发者敌对、锁定该玩家，不与同组 AI、路人或其他组玩家敌对。
-
-收到尚未接受的真人决斗邀请仍可触发 AI。首次成功预约会移除该玩家收到的服务端待处理邀请；原版客户端旧提示按其 10 秒期限消失，迟到接受不会开启真人对局。自己主动发出的未答邀请，以及已经进入准备、交战或 FT 系列的真人对局仍会阻止触发 AI；一个玩家仍不能同时预约多个 AI 组。
-
-**AI 对局规则：1 对 1 沿用玩家选择的1局定胜负、3局2胜或5局3胜（物品或 `!ft 1 / 2 / 3`）；1 对 2 个及以上 AI 强制1局定胜负。** 规则在首次生成 AI 时固定，系列中修改个人设置不影响正在进行的系列，也不会为了多 AI 对局改写玩家个人设置。多 AI 局必须击败全部 AI 才算玩家获胜，击败其中一个不会结束；玩家先阵亡则整局失败，同时死亡也按玩家失败结算。
-
-实际 AI 挑战会向空闲旁观者的原版左上对局列表发送显示记录：`[AI简单] 兵种 ×N`、`[AI一般] 兵种 ×N` 或 `[AI困难] 兵种 ×N`，同时更新 FT 比分。显示身份使用独立非真人 ID，不加入服务器真人列表、不挂实际 AI，结束后移除组件和条目；仍需有效的 `area_flag_1` 至 `_5`。挑战者自身保留训练文字提示，避免与隐藏头顶标记的个人面板消息冲突。此功能只使用原版客户端已有消息，当前已进行托管方法和状态回归，完整网络时序及实际 UI 留待实机验证。
-
-AI 挑战计入原版击杀与阵亡，训练逻辑不重复累计。整场胜利另按原真人决斗公式结算一次决斗积分、连胜和赏金；FT 中间局和多 AI 单个击杀不重复结算。失败保留累计积分、清连胜及赏金，三档没有额外积分倍率。取消、断线、换场不计完成；对局采集当前默认暂停，未新增数据库长期战绩功能。AI / PvP 共同限制协议不能表示的分数与连胜，正常范围内的奖励公式不变。
-
-1 对 1 的 FT 系列每局单独计分，未达到目标胜场时**只复活败者，保留胜者实体和当前位置**：玩家阵亡时，存活 AI 及其坐骑保留，玩家通过原版流程在本组出生标记处复活（普通区为 `adimi_ai_spawn`，独立矛兵区为 `adimi_ai_spear_spawn`）；AI 阵亡时，在该标记处生成替代 AI，存活玩家留在当前位置，不拉回首次敲击点。点位被活体占用时选择标记附近有效导航位置，不移动幸存者。双方准备好后，按原服恢复函数补生命、盾牌、箭和弩矢，再友好等待 3 秒后继续交战。等待期间保留区域占用及升起的障碍物，存活 AI 暂停锁定旧玩家，开局时改为锁定复活后的新玩家角色。
-
-玩家复活仍使用本次训练的角色和装备快照，位置优先于普通按兵种/分区出生点；原来的 AI 出生标记直接复用，不增加必需组件。30 秒内未完成复活则取消系列。同时死亡按玩家本局失败计分，两方均死亡时在玩家回来后补出 AI，再共同等待 3 秒。只有整场胜负已定或挑战取消时才清理本组存活 AI、释放区域、下降障碍物；检测区域内的尸体按下述开局/结束清理规则处理，整场结束的本组 AI 清理时序见下段；普通尸体保留 10 秒消失配置。
-
-整场 AI 挑战分出胜负后，存活玩家保持原实体、位置、当前装备、持武器及挥刀状态，只按战前生命上限回满血，补满当前盾牌和弹药、恢复当前坐骑生命；不重新装备或切换到初始武器。正常整场结束时立即解除敌对、结算成绩并补满状态，1 秒后开始复位阻挡物（移动仍耗时 1.5 秒），3 秒后清理本组 AI、AI 坐骑和区域散落物/尸体；没有 Box 的组也清理本组 AI。结束延迟期间禁止同组或同一玩家开启新挑战，清理重试不重复结算、回血或重置计时。被活人骑走的 AI 马保留给当前骑手。整场失败且已经阵亡时，自动通过原版流程在对应兵种的普通重生点满状态复活：步兵/重步兵保留首次敲击时当前全套装备快照，包含武器架取得的武器，期间破碎的盾牌也从快照恢复并补满耐久；射手和骑兵继续使用首次敲击时角色、所选 perk 与外观对应的兵种初始装备及国家旗帜。骑兵按初始装备生成新坐骑，不复用训练坐骑的创建标识。整场完成复活所需装备在预约时单独保存，预览、正式出生及原版 SpawnEnd 后的补装使用同一份快照，避免出生过滤或回调改写导致装备缺失。装备恢复成功后才消费完成记录，失败每秒重试且不重复回血；已生成角色的装备重试不会再次创建预览或角色。该完成复活记录不使用 FT 局间的 30 秒超时；断线、换队、死亡、其他生成与清场会使旧记录失效。未结束的 FT 局间败者复活继续使用训练装备快照并保留胜者实体；取消、断线、换队与场景清理不伪装成挑战完成。
-
-障碍物如有设置，需在场景中预先挂好原版 `SynchedMissionObject`（不是城门/可破坏物的派生脚本），设置为可移动的动态实体并保留有效碰撞。地图保存的位置就是地下起始位置。首次敲击后沿**世界 Z 轴向上 3 米，耗时 1.5 秒**；整场对局/FT 系列结束（包含越界判负）时，等待 1 秒再从当前位置用 1.5 秒回到保存的起点；挑战者断线、换队等取消则直接开始复位。复位和结束清理期间不能再次预约。不要给障碍物挂服务端自定义同步脚本或手工修改对象 ID。
-
-**旋转放倒梯子的配置示例：** 给梯子加 `adimi_ai_ladder` 和 `adimi_ai_group_5`，挂原版 `SynchedMissionObject`，设置为动态实体。梯子保存时放在正常可爬的位置，物体原点作为固定梯脚。首次敲击后在 **1.5 秒**内由保存姿态旋转到指定放倒姿态，世界位置保持不动；本次目标数据是编辑器角度 `(X=89.43°, Y=-7.20°, Z=7.08°)`，对应截图中的第5组梯子。地图配置副本的正常姿态是 `(-30.02°, -0.08°, -0.17°)`，不会自动推算水平角度。该目标姿态是本模板的配置数据，其他朝向的梯子应先配置自己的目标数据，不能直接沿用。
-
-整场胜负已定后延迟 1 秒，或挑战取消后立即开始，用同样1.5秒沿原旋转路径返回；结束时重放保存的完整原始局部变换，恢复位置、朝向和缩放，不累计偏移。FT小局和局间复活不提前立起梯子，恢复完成前不能再次预约。作为替代入口时，原木板及子空气墙可保留，但应移除该入口对应的AI移动标签；其他入口的木板围挡和检测盒继续使用原有规则。中间帧按两端旋转插值，不逐项插值欧拉角，也不把梯子平移到地下。
-
-服务器在梯子首次收起前递归添加原版 `Moveable` 物理标志，保留其 `Ladder` 等既有标志，不启用刚体重力模拟。使用原版消息同步物理标志；晚加入时另定向重申已准备梯子的标志，当前位置仍走原版对象帧同步。地图必须预先有原版同步脚本和稳定场景 ID，服务器不临时补同步脚本；玩家不需要额外客户端 Mod。
-
-同组父子或祖孙障碍都带相同标签时，只移动最上层已标记的父物体，后代保持原有局部位置、旋转和缩放随父级整体移动；子物体不会再单独上升 3 米。父根须有上述原版同步组件，子物体可以保留已有脚本，也可以仅作为普通网格/碰撞子物体。不要把同一移动层级分配给不同训练组。
-
-梯子父子同时标记时也只旋转最高标记根一次；不要在同一移动层级混用上升障碍与旋转梯子角色，两种运动模式或不同组号的嵌套会停用相关组并记录诊断。多个独立梯子可以同组一起动作，但须使用适合各自朝向的目标姿态。
-
-同组多个互不包含的障碍父根会一起升降，每个根独立保存原始变换、计时与重试状态。只有所有障碍完成复位后才允许再次预约。日志记录去重后的根数和随父移动的重复标签数量；不会自动补脚本、改变父子关系或修改地图。
-
-3 米指对象原点从保存位置上移的距离。运动由服务端按 1.5 秒计时，只插值世界 Z，保持 X/Y 和地图保存的旋转、缩放矩阵，不使用 OverTime 消息。最多每 0.05 秒通过原版局部帧接口同步一次；有父对象时，先把目标世界变换转换到父对象的局部坐标，避开已核验 v1.4.8 全局帧消息的 S/F 轴读写顺序错误。最后精确到达目标后停止发送；中途反向则从当前高度移回目标。日志记录起点、目标、终点 XYZ 及完整姿态轴，供实机核对。原版客户端仍使用其原生消息处理和显示流程，不需要客户端 Mod。
-
-区域如有设置，使用原版 `volume_box` 完整对象，保留 `VolumeBox` 脚本，调整范围覆盖挑战区域、触发者和 AI 标记。AI 初次开局和 FT 每局正式开始时，将盒内所有未触发本组的普通玩家移到所有 AI 区域之外的 `spawnpoint`，包括骑乘者；主人保持原位。先验证全部目标点，再执行搬移；缺少符合骑步限制的区域外出生点则取消新挑战，不开始混场战斗。另一场真实 PvP/AI 的参与者不被强行搬走，发现占场则取消本次开局。仅收到邀请不算正在对局，不会让旁观者免于清场。没有 Box 的最简组不执行开局区域清场。
-
-实际交战中，只有所有战斗者都在已配置的队战、AI 和射箭场地 Box 外时，才按旁观者到最近战斗者的三维距离判定：3 米及以内警告、1.5 米及以内遣返，警告最多每 5 秒一次。任一战斗者进入 Box 时暂停该场的距离驱离，全部离开后恢复；骑乘战斗者按坐骑位置判断是否在 Box 内。普通一对一决斗和无 Box 的 AI 战斗均使用此规则；预约倒计时和 FT 友好等待不持续遣返。其他对局参与者不会被强制搬走。AI 战斗找不到合适的安全出生点时只警告并记日志，不因旁观者取消对局；骑乘旁观者搬移时保留并移动当前坐骑，脚本交互会先停止。
-
-**AI 挑战开始后，存活的触发者离开本组检测盒子，直接判整场挑战失败，清理本组 AI 和 AI 坐骑并降下障碍物，不继续下一局。** 服务器沿用每 0.25 秒的区域检查；FT 局间倒计时及复活后的准备时间也受此规则约束，越界优先于同次检查中的 AI 死亡结算。判负不伪造双方已赢局数，也不修改玩家个人 FT 设置；死亡角色或等待复活的旧尸体不参与越界判定。首次生成 AI 前的 3 秒预约期离开区域只取消预约。没有区域对象时不执行这些区域检查。
-
-**仅有触发物和 AI 出生标记、同时没有障碍物和检测盒子的组**，另用导航网格防止脱离战斗：挑战中玩家连续 5 秒离开有效 AI 导航网格，整场自动判负并清理本组 AI，提示“你已连续 5 秒脱离 AI 索敌范围，本次挑战自动判负。”回到有效网格后计时清零，死亡或等待复活不累计；FT 局间存活玩家仍需遵守。只要配置了障碍物或检测盒子中的任意一个，就不启用这条规则。不需要增加地图标签或组件。
-
-配置检测盒子后，首次开局、FT 小局结束及再开局、挑战取消时，以及正常整场结束的 3 秒后，清理本组盒子内的散落装备、尸体和无人骑乘的马；保留所有存活角色、手持装备、正在骑乘的马和地图武器架。清理后一秒内继续短暂扫尾，处理尸体淡出后产生的掉落物；实际交战中及整场结束的前三秒暂停后台扫尾，避免提前清除 AI 尸体；单项清理失败会重试，失败未处理完时不开始新局。没有检测盒子时不执行区域清理，不使用全场景删除接口。
-
-本项目使用的原版 Custom / Community 专服大厅保留原有服务逻辑，并按角色实体对死亡回调去重，避免清尸体再次扣减 AI 存活数、重复计算击杀或助攻。其他扩展替换了大厅类型时保留其组件，尸体回退到原生 10 秒寿命，散落装备和无人马的区域清理仍继续。
-
-同一玩家不能同时预约多组或参加 PvP。每组复用自己的玩家/AI 私有队伍，结束后恢复玩家及原坐骑的队伍；失败的清理步骤保留引用并重试。AI 及其坐骑在取消时清理；区域内尸体由对局边界立即清理，其他尸体仍使用本决斗场景的 **10 秒消失设置**。这不会要求修改 Native 模块或安装客户端 Mod。
-
-当前仅完成编译、离线行为和接线检查，真实命中、导航、AI 战斗、动态碰撞、原版客户端提示及联网同步需实机验收。场景和游戏安装目录未自动修改。
-
-## 构建
-
-使用当前 Bannerlord Dedicated Server 的 DLL，设置 `MB_SERVER_PATH` 后构建整个 `AdimiDuel_Server.sln`。默认构建仅输出本地文件，不再自动覆盖专服目录；只有显式指定 `DeployToBannerlordServer=True` 才复制模块文件。`BannerlordValidationBuild=True` 模式禁止部署，并要求将输出和中间文件指向专服之外的绝对路径。
+This project builds on [GerGotha's DR Duel](https://github.com/GerGotha/bl_drduel) and its Warband-style duel rules. The upstream notes also credit krex's admin tools and takeo's cRPG work for portions of the messaging and reflection code. The [MIT license](LICENSE) retains the original copyright notice. Game assemblies are supplied by your installation.
