@@ -9,6 +9,6 @@
 
 ## Earlier gameplay updates
 
-- Added best-of-one, three and five duels, team ready zones, shared arenas and spectator commands.
+- Added best-of-one, three and five duels, team ready zones, shared arenas and spectator commands. Players can join without installing a mod.
 - Added three AI difficulties, weapon-aware footwork, counter-kicks and specialized training opponents.
 - Added an [AI coach](docs/AI-COACH.md) that learns sword attack directions from qualifying player wins. It can retrain from reviewed history. New server recording remains disabled.
