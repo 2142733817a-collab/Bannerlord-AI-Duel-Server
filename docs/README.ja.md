@@ -2,7 +2,7 @@
 
 [English](../README.md)　·　[简体中文](README.zh-CN.md)　·　**日本語**　·　[Русский](README.ru.md)　·　[Türkçe](README.tr.md)
 
-『Mount & Blade II: Bannerlord』で一騎打ち、チーム戦、AI との練習ができます。Mod の導入はサーバー側だけで、プレイヤーは通常のクライアントで参加できます。
+**プレイヤーは Mod をインストールする必要がありません。** 『Mount & Blade II: Bannerlord』の標準クライアントで参加し、一騎打ちやチーム戦、AI との練習を楽しめます。
 
 | モード | 遊び方 |
 | --- | --- |
