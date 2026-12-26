@@ -15,5 +15,6 @@
     <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsDuelBoundaryReadiness.cs" Link="AdimiToolsDuelBoundaryReadiness.cs" />
     <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsSharedArena.cs" Link="AdimiToolsSharedArena.cs" />
     <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsMessageLanguage.cs" Link="AdimiToolsMessageLanguage.cs" />
+    <Compile Include="../../AdimiDuel_Server/Duel/AdimiToolsDuelMarkerVisibility.cs" Link="AdimiToolsDuelMarkerVisibility.cs" />
   </ItemGroup>
 </Project>
