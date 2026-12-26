@@ -1218,16 +1218,17 @@ internal sealed partial class AdimiToolsAiLearningStoreInstance
     {
         long valid = 0, wins = 0, corrupt = 0;
         bool trainingOk = true;
-        foreach (byte[]? line in ReadBoundedLinesWithin(stream, byteCount))
+        foreach (ReadOnlyMemory<byte>? record in ReadBorrowedJournalLines(stream, byteCount))
         {
             monitor?.Invoke();
-            if (line == null)
+            if (!record.HasValue)
             {
                 corrupt++;
                 continue;
             }
 
-            if (line.Length == 0)
+            ReadOnlyMemory<byte> line = record.Value;
+            if (line.IsEmpty)
             {
                 continue;
             }
@@ -1280,7 +1281,7 @@ internal sealed partial class AdimiToolsAiLearningStoreInstance
                     try
                     {
                         AdimiToolsAiLearningEpisode? episode = decoded == null
-                            ? JsonSerializer.Deserialize<AdimiToolsAiLearningEpisode>(line)
+                            ? JsonSerializer.Deserialize<AdimiToolsAiLearningEpisode>(line.Span)
                             : JsonSerializer.Deserialize<AdimiToolsAiLearningEpisode>(decoded);
                         if (episode != null)
                         {
@@ -1344,7 +1345,19 @@ internal sealed partial class AdimiToolsAiLearningStoreInstance
     // former behavior. Oversized records are skipped through the next newline.
     private static IEnumerable<byte[]?> ReadBoundedLines(Stream stream) => ReadBoundedLinesWithin(stream, stream.Length - stream.Position);
 
+    // Archive callers may retain individual rows. Give them owned, trimmed bytes.
     private static IEnumerable<byte[]?> ReadBoundedLinesWithin(Stream stream, long byteCount)
+    {
+        foreach (ReadOnlyMemory<byte>? record in ReadBorrowedJournalLines(stream, byteCount))
+        {
+            yield return record?.ToArray();
+        }
+    }
+
+    // Each view is valid only until the next MoveNext. ScanRows disposes its
+    // JsonDocument before advancing and publishes only deserialized values.
+    // A null row is oversized. An empty row is a valid blank line.
+    internal static IEnumerable<ReadOnlyMemory<byte>?> ReadBorrowedJournalLines(Stream stream, long byteCount)
     {
         const int extraForBomAndCr = 4;
         byte[] chunk = new byte[64 * 1024];
@@ -1362,6 +1375,15 @@ internal sealed partial class AdimiToolsAiLearningStoreInstance
                 int newline = Array.IndexOf(chunk, (byte)'\n', offset, read - offset);
                 int end = newline < 0 ? read : newline;
                 int length = end - offset;
+                if (newline >= 0 && !oversized && line.Length == 0)
+                {
+                    // Most rows fit in a single read. Parse them in place.
+                    yield return TrimJournalLine(chunk, offset, length, first);
+                    first = false;
+                    offset = newline + 1;
+                    continue;
+                }
+
                 if (!oversized)
                 {
                     if (line.Length + length > MaxRecordBytes + extraForBomAndCr)
@@ -1383,33 +1405,7 @@ internal sealed partial class AdimiToolsAiLearningStoreInstance
 
                 if (newline >= 0)
                 {
-                    byte[]? result = null;
-                    if (!oversized)
-                    {
-                        byte[] bytes = line.ToArray();
-                        int start = first && bytes.Length >= 3 && bytes[0] == 0xef && bytes[1] == 0xbb && bytes[2] == 0xbf ? 3 : 0;
-                        int endPosition = bytes.Length;
-                        if (endPosition > start && bytes[endPosition - 1] == '\r')
-                        {
-                            endPosition--;
-                        }
-
-                        int recordLength = endPosition - start;
-                        if (recordLength <= MaxRecordBytes)
-                        {
-                            if (start == 0 && recordLength == bytes.Length)
-                            {
-                                result = bytes;
-                            }
-                            else
-                            {
-                                result = new byte[recordLength];
-                                Buffer.BlockCopy(bytes, start, result, 0, recordLength);
-                            }
-                        }
-                    }
-
-                    yield return result;
+                    yield return oversized ? null : TrimJournalLine(line.GetBuffer(), 0, (int)line.Length, first);
                     first = false;
                     oversized = false;
                     line.SetLength(0);
@@ -1423,6 +1419,27 @@ internal sealed partial class AdimiToolsAiLearningStoreInstance
         {
             throw new IOException("Committed journal prefix ended unexpectedly.");
         }
+    }
+
+    private static ReadOnlyMemory<byte>? TrimJournalLine(byte[] buffer, int offset, int length, bool first)
+    {
+        if (first && length >= 3 && buffer[offset] == 0xef && buffer[offset + 1] == 0xbb && buffer[offset + 2] == 0xbf)
+        {
+            offset += 3;
+            length -= 3;
+        }
+
+        if (length > 0 && buffer[offset + length - 1] == '\r')
+        {
+            length--;
+        }
+
+        if (length > MaxRecordBytes)
+        {
+            return null;
+        }
+
+        return new ReadOnlyMemory<byte>(buffer, offset, length);
     }
 
     // In schema 2 in-round actors and hits must carry explicit mounted/missile
